@@ -10,6 +10,19 @@ curl -fsSL "$URL" -o "$INSTALL_DIR/tblood"
 chmod +x "$INSTALL_DIR/tblood"
 echo "Installed to $INSTALL_DIR/tblood"
 
+# Install sing-box core if missing
+if ! command -v sing-box >/dev/null 2>&1 && [ ! -x "$INSTALL_DIR/sing-box" ]; then
+  echo "Downloading sing-box core..."
+  SB_VER="1.14.12"
+  curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SB_VER}/sing-box-${SB_VER}-linux-amd64.tar.gz" -o /tmp/sb.tar.gz
+  tar -xzf /tmp/sb.tar.gz -C /tmp
+  cp /tmp/sing-box-${SB_VER}-linux-amd64/sing-box "$INSTALL_DIR/sing-box"
+  chmod +x "$INSTALL_DIR/sing-box"
+  cp /tmp/sing-box-${SB_VER}-linux-amd64/libcronet.so "$HOME/.local/lib/" 2>/dev/null || true
+  rm -f /tmp/sb.tar.gz
+  echo "Installed sing-box to $INSTALL_DIR/sing-box"
+fi
+
 ICON_DIR="$HOME/.local/share/icons"
 APP_DIR="$HOME/.local/share/applications"
 mkdir -p "$ICON_DIR" "$APP_DIR"
