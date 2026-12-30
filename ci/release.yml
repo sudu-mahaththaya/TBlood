@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood (Linux)
+        if: runner.os == 'Linux'
+        run: curl -fsSL https://blood-lang.org/install.sh | sh
+      - name: Install Blood (Windows)
+        if: runner.os == 'Windows'
+        run: iwr https://blood-lang.org/install.ps1 | iex
+        shell: pwsh
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.blood/bin:$PATH"
+          blood build --release -o tblood
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $env:PATH = "$env:USERPROFILE\.local\bin;$env:USERPROFILE\.blood\bin;$env:PATH"
+          blood build --release -o tblood
+        shell: pwsh
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tblood-${{ matrix.os }}
+          path: tblood*
