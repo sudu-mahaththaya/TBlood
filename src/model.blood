@@ -10,6 +10,7 @@ pub struct Profile {
     kind: str
     name: str
     address: str
+    link: str
     latency: i64
     up: u64
     down: u64
@@ -21,6 +22,7 @@ pub struct Parsed {
     kind: str
     name: str
     address: str
+    link: str
 }
 
 /// Profile groups shown as tabs above the table.
@@ -39,8 +41,8 @@ pub fn group_name(i: u64) -> str {
 /// Starting profiles, close to the two rows in Throne's screenshot.
 pub fn initial_profiles() -> Vec<Profile> {
     let p = Vec.new<Profile>()
-    p.push(Profile { kind: "SOCKS", name: "My Config", address: "127.0.0.1:1080", latency: 0, up: 0, down: 0, group: 0 })
-    p.push(Profile { kind: "MASQUE", name: "My Warp Config", address: "162.159.198.83:1701", latency: 209, up: 0, down: 0, group: 0 })
+    p.push(Profile { kind: "SOCKS", name: "My Config", address: "127.0.0.1:1080", link: "", latency: 0, up: 0, down: 0, group: 0 })
+    p.push(Profile { kind: "MASQUE", name: "My Warp Config", address: "162.159.198.83:1701", link: "", latency: 209, up: 0, down: 0, group: 0 })
     p
 }
 
@@ -146,7 +148,7 @@ pub fn parse_link(link: str) -> Option<Parsed> {
         if n.len() == 0 { "Imported ${kind}" } else { n }
     }
 
-    .Some(Parsed { kind, name, address })
+    .Some(Parsed { kind, name, address, link: own(t) })
 }
 
 /// Read one string or number field from flat VMess JSON text.
@@ -191,7 +193,7 @@ fn parse_vmess_link(t: str, body_at: u64) -> Option<Parsed> {
     if !valid_addr(address) { return .None }
     let ps = vmess_field(json, "ps") ?? ""
     let name = if ps.trim().len() == 0u64 { "Imported VMess" } else { ps.trim().clone() }
-    .Some(Parsed { kind: "VMess", name, address })
+    .Some(Parsed { kind: "VMess", name, address, link: own(t) })
 }
 
 /// Read links from the Scout inbox text, one link per line. Bad lines are skipped.
@@ -282,6 +284,194 @@ fn route_for(mode: RoutingMode) -> (str, bool) {
     }
 }
 
+/// Extract the value of one query parameter from a link's query string.
+fn qget(query: str, key: str) -> str {
+    let parts = std.text.split(query, "&")
+    for i in 0..parts.len() {
+        let .Some((k, v)) = split_once(parts[i], "=") else { continue }
+        if k == key { return pct_decode(v) }
+    }
+    ""
+}
+
+/// Split `host:port`. Returns host and port, or empty host on failure.
+fn split_hp(hp: str) -> (str, u64) {
+    let c = std.text.rfind(hp, ":") catch { NotFound { .. } => return ("", 0u64) }
+    if c == 0u64 || c + 1u64 >= hp.len() { return ("", 0u64) }
+    let host = own(hp[0..c])
+    let port = std.num.parse_u64(hp[c + 1u64..hp.len()].trim()) catch { std.Malformed { .. } => return ("", 0u64), std.Overflow { .. } => return ("", 0u64) }
+    (host, port)
+}
+
+/// Build one sing-box outbound JSON object from a share link.
+/// Returns an empty string when the link cannot be turned into a config.
+pub fn link_to_outbound(link: str) -> str {
+    let t = link.trim()
+    let sep = t.find("://") catch { NotFound { .. } => return "" }
+    let scheme = t[0..sep]
+    let after_all = t[sep + 3u64..t.len()]
+
+    if std.text.eq_ignore_ascii_case(scheme, "vless") || std.text.eq_ignore_ascii_case(scheme, "trojan") {
+        let is_vless = std.text.eq_ignore_ascii_case(scheme, "vless")
+        // Split fragment and query.
+        let hix = after_all.find("#") ?? u64.MAX
+        let before_frag: str = if hix == u64.MAX { own(after_all) } else { own(after_all[0..hix]) }
+        let qix = before_frag.find("?") ?? u64.MAX
+        let base: str = if qix == u64.MAX { own(before_frag) } else { own(before_frag[0..qix]) }
+        let query: str = if qix == u64.MAX { "" } else { own(before_frag[qix + 1u64..before_frag.len()]) }
+        if base.ends_with("/") { base = own(base[0..base.len() - 1u64]) }
+        let at = base.rfind("@") catch { NotFound { .. } => u64.MAX }
+        let userinfo: str = if at == u64.MAX { "" } else { own(base[0..at]) }
+        let hp: str = if at == u64.MAX { own(base) } else { own(base[at + 1u64..base.len()]) }
+        let (host, port) = split_hp(hp)
+        if host.len() == 0u64 || port == 0u64 { return "" }
+
+        let security = qget(query, "security")
+        let sni_q = qget(query, "sni")
+        let host_q = qget(query, "host")
+        let sni = if sni_q.len() > 0u64 { sni_q } else if host_q.len() > 0u64 { host_q } else { host.clone() }
+        let flow = qget(query, "flow")
+        let typ = qget(query, "type")
+        let path = qget(query, "path")
+        let service_name = qget(query, "serviceName")
+        let pbk = qget(query, "pbk")
+        let sid = qget(query, "sid")
+        let fp = qget(query, "fp")
+        let alpn = qget(query, "alpn")
+
+        let tls = std.text.eq_ignore_ascii_case(security, "tls")
+            || std.text.eq_ignore_ascii_case(security, "reality")
+            || (security.len() == 0u64 && port == 443u64)
+        let reality = std.text.eq_ignore_ascii_case(security, "reality")
+
+        let out = ""
+        out.push("    {\n")
+        let type_name = if is_vless { "vless" } else { "trojan" }
+        out.push("      \"type\": \"$type_name\", \"tag\": \"proxy\",\n")
+        out.push("      \"server\": \"$host\", \"server_port\": $port")
+        if is_vless {
+            let uid = userinfo
+            if uid.len() > 0u64 { out.push(",\n      \"uuid\": \"$uid\"") }
+            if flow.len() > 0u64 { out.push(",\n      \"flow\": \"$flow\"") }
+        } else {
+            if userinfo.len() > 0u64 { out.push(",\n      \"password\": \"$userinfo\"") }
+        }
+        // tls
+        if tls && sni.len() > 0u64 {
+            out.push(",\n      \"tls\": { \"enabled\": true")
+            out.push(", \"server_name\": \"$sni\"")
+            if reality {
+                let fpv = if fp.len() > 0u64 { fp } else { "chrome" }
+                out.push(", \"reality\": { \"enabled\": true, \"public_key\": \"$pbk\", \"short_id\": \"$sid\" }")
+                out.push(", \"utls\": { \"enabled\": true, \"fingerprint\": \"$fpv\" }")
+            }
+            if alpn.len() > 0u64 {
+                // single alpn value
+                out.push(", \"alpn\": [\"$alpn\"]")
+            }
+            out.push(" }")
+        }
+        // transport
+        if typ == "ws" {
+            let wspath = if path.len() > 0u64 { path } else { "/" }
+            let wshost = if host_q.len() > 0u64 { host_q } else { sni.clone() }
+            out.push(",\n      \"transport\": { \"type\": \"ws\", \"path\": \"$wspath\", \"headers\": { \"Host\": \"$wshost\" } }")
+        } else if typ == "grpc" {
+            let sn = if service_name.len() > 0u64 { service_name } else { "" }
+            out.push(",\n      \"transport\": { \"type\": \"grpc\", \"service_name\": \"$sn\" }")
+        } else if typ == "httpupgrade" {
+            let wspath = if path.len() > 0u64 { path } else { "/" }
+            out.push(",\n      \"transport\": { \"type\": \"httpupgrade\", \"path\": \"$wspath\" }")
+        }
+        out.push("\n    }")
+        return out
+    }
+
+    if std.text.eq_ignore_ascii_case(scheme, "ss") {
+        let after_all = t[sep + 3u64..t.len()]
+        let hix = after_all.find("#") ?? u64.MAX
+        let before_frag: str = if hix == u64.MAX { own(after_all) } else { own(after_all[0..hix]) }
+        let qix = before_frag.find("?") ?? u64.MAX
+        let base: str = if qix == u64.MAX { own(before_frag) } else { own(before_frag[0..qix]) }
+        if base.ends_with("/") { base = own(base[0..base.len() - 1u64]) }
+        // decode if no @
+        let decoded = base.clone()
+        if (base.rfind("@") catch { NotFound { .. } => u64.MAX }) == u64.MAX {
+            match decode_b64(base) { .Some(d) => decoded = d, .None => return "" }
+        }
+        let at = decoded.rfind("@") catch { NotFound { .. } => u64.MAX }
+        if at == u64.MAX { return "" }
+        let userinfo = own(decoded[0..at])
+        let hp = own(decoded[at + 1u64..decoded.len()])
+        let (host, port) = split_hp(hp)
+        if host.len() == 0u64 || port == 0u64 { return "" }
+        // method:password
+        let method = ""
+        let password = ""
+        let ui = userinfo.clone()
+        let colon_try = userinfo.find(":") catch { NotFound { .. } => u64.MAX }
+        if colon_try == u64.MAX {
+            match decode_b64(userinfo) { .Some(d) => ui = d, .None => () }
+        }
+        let c = ui.find(":") catch { NotFound { .. } => return "" }
+        method = own(ui[0..c])
+        password = own(ui[c + 1u64..ui.len()])
+        let out = ""
+        out.push("    {\n")
+        out.push("      \"type\": \"shadowsocks\", \"tag\": \"proxy\",\n")
+        out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
+        out.push("      \"method\": \"$method\", \"password\": \"$password\"\n")
+        out.push("    }")
+        return out
+    }
+
+    if std.text.eq_ignore_ascii_case(scheme, "vmess") {
+        let after_all = t[sep + 3u64..t.len()]
+        let hix = after_all.find("#") ?? u64.MAX
+        let body = if hix == u64.MAX { own(after_all) } else { own(after_all[0..hix]) }
+        let .Some(json) = decode_b64(body) else { return "" }
+        let add = vmess_field(json, "add") ?? ""
+        let port_txt = vmess_field(json, "port") ?? ""
+        let port = std.num.parse_u64(port_txt.trim()) catch { std.Malformed { .. } => return "", std.Overflow { .. } => return "" }
+        if add.trim().len() == 0u64 || port == 0u64 { return "" }
+        let host = add.trim()
+        let uuid = vmess_field(json, "id") ?? ""
+        let aid_txt = vmess_field(json, "aid") ?? "0"
+        let aid = std.num.parse_u64(aid_txt.trim()) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
+        let net = vmess_field(json, "net") ?? "tcp"
+        let path = vmess_field(json, "path") ?? ""
+        let host_hdr = vmess_field(json, "host") ?? ""
+        let tls_v = vmess_field(json, "tls") ?? ""
+        let sni = vmess_field(json, "sni") ?? ""
+        let tls = std.text.eq_ignore_ascii_case(tls_v.trim(), "tls")
+        let security = vmess_field(json, "scy") ?? "auto"
+        let out = ""
+        out.push("    {\n")
+        out.push("      \"type\": \"vmess\", \"tag\": \"proxy\",\n")
+        out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
+        out.push("      \"uuid\": \"$uuid\", \"alter_id\": $aid,\n")
+        out.push("      \"security\": \"$security\"")
+        if tls {
+            let s = if sni.len() > 0u64 { sni } else { host.clone() }
+            out.push(",\n      \"tls\": { \"enabled\": true, \"server_name\": \"$s\" }")
+        }
+        if net == "ws" {
+            let wspath = if path.len() > 0u64 { path } else { "/" }
+            let wshost = if host_hdr.len() > 0u64 { host_hdr } else { host.clone() }
+            out.push(",\n      \"transport\": { \"type\": \"ws\", \"path\": \"$wspath\", \"headers\": { \"Host\": \"$wshost\" } }")
+        } else if net == "grpc" {
+            out.push(",\n      \"transport\": { \"type\": \"grpc\", \"service_name\": \"$path\" }")
+        } else if net == "httpupgrade" {
+            let wspath = if path.len() > 0u64 { path } else { "/" }
+            out.push(",\n      \"transport\": { \"type\": \"httpupgrade\", \"path\": \"$wspath\" }")
+        }
+        out.push("\n    }")
+        return out
+    }
+
+    ""
+}
+
 /// Build a sing-box style JSON config from the current state.
 ///
 /// This text is what the Tools page shows. It is not sent to a real core.
@@ -305,20 +495,27 @@ pub fn singbox_config(s: State) -> str {
         let p = s.profiles[s.active]
         let host = addr_host(p.address)
         let port = addr_port(p.address)
-        out.push("    {\n")
-        if p.kind == "MASQUE" {
+        let generated = if p.link.len() > 0u64 { link_to_outbound(p.link) } else { "" }
+        if generated.len() > 0u64 {
+            out.push("${generated},\n")
+        } else if p.kind == "MASQUE" {
+            out.push("    {\n")
             out.push("      \"type\": \"masque\", \"tag\": \"proxy\",\n")
             out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
             out.push("      \"note\": \"custom outbound, adjust for your core\"\n")
+            out.push("    },\n")
         } else if p.kind == "HTTPS" {
+            out.push("    {\n")
             out.push("      \"type\": \"http\", \"tag\": \"proxy\",\n")
             out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
             out.push("      \"tls\": { \"enabled\": true }\n")
+            out.push("    },\n")
         } else {
+            out.push("    {\n")
             out.push("      \"type\": \"${outbound_type(p.kind)}\", \"tag\": \"proxy\",\n")
             out.push("      \"server\": \"$host\", \"server_port\": $port\n")
+            out.push("    },\n")
         }
-        out.push("    },\n")
     } else {
         out.push("    { \"type\": \"direct\", \"tag\": \"proxy\" },\n")
     }

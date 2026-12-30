@@ -2,30 +2,30 @@
 namespace throne
 
 test "parse_link reads socks links with and without user info" {
-    let a = parse_link("socks://127.0.0.1:1080#Local SOCKS") ?? Parsed { kind: "", name: "", address: "" }
+    let a = parse_link("socks://127.0.0.1:1080#Local SOCKS") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert a.kind == "SOCKS" && a.address == "127.0.0.1:1080" && a.name == "Local SOCKS"
-    let b = parse_link("socks5://dXNlcjpwYXNz@10.0.0.5:1080#Remote/") ?? Parsed { kind: "", name: "", address: "" }
+    let b = parse_link("socks5://dXNlcjpwYXNz@10.0.0.5:1080#Remote/") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert b.kind == "SOCKS" && b.address == "10.0.0.5:1080" && b.name == "Remote/"
 }
 
 test "parse_link reads ss links in both forms" {
-    let a = parse_link(EXAMPLE_SS) ?? Parsed { kind: "", name: "", address: "" }
+    let a = parse_link(EXAMPLE_SS) ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert a.kind == "Shadowsocks" && a.address == "5.6.7.8:8388" && a.name == "Tokyo"
-    let b = parse_link("ss://YWVzLTI1Ni1nY206cHc=@5.6.7.8:8388#Tokyo") ?? Parsed { kind: "", name: "", address: "" }
+    let b = parse_link("ss://YWVzLTI1Ni1nY206cHc=@5.6.7.8:8388#Tokyo") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert b.kind == "Shadowsocks" && b.address == "5.6.7.8:8388" && b.name == "Tokyo"
 }
 
 test "parse_link reads vless links, strips the query, and decodes the name" {
-    let a = parse_link(EXAMPLE_VLESS) ?? Parsed { kind: "", name: "", address: "" }
+    let a = parse_link(EXAMPLE_VLESS) ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert a.kind == "VLESS" && a.address == "example.com:443" && a.name == "Amsterdam Node"
 }
 
 test "parse_link reads http, https, and trojan links" {
-    let h = parse_link("http://user:pass@proxy.local:8080#Office") ?? Parsed { kind: "", name: "", address: "" }
+    let h = parse_link("http://user:pass@proxy.local:8080#Office") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert h.kind == "HTTP" && h.address == "proxy.local:8080" && h.name == "Office"
-    let s = parse_link("https://proxy.local:443") ?? Parsed { kind: "", name: "", address: "" }
+    let s = parse_link("https://proxy.local:443") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert s.kind == "HTTPS" && s.address == "proxy.local:443" && s.name == "Imported HTTPS"
-    let t = parse_link("trojan://secret@trojan.example:443?security=tls#Frankfurt") ?? Parsed { kind: "", name: "", address: "" }
+    let t = parse_link("trojan://secret@trojan.example:443?security=tls#Frankfurt") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert t.kind == "Trojan" && t.address == "trojan.example:443" && t.name == "Frankfurt"
 }
 
@@ -206,9 +206,9 @@ test "theme, navigation, and toasts work like the template" {
 const VMESS_TEST_LINK: str = "vmess://eyJ2IjoiMiIsInBzIjoiVVMgdGVzdCBub2RlIiwiYWRkIjoidm0uZXhhbXBsZSIsInBvcnQiOiI0NDMiLCJpZCI6ImU0NmU4ZjFhLTRhMDktNDYxMC1hNGQ2LWQ3YzJkOTBiNmQyOSIsImFpZCI6IjAiLCJzY3kiOiJhdXRvIiwibmV0Ijoid3MiLCJ0eXBlIjoiIiwiaG9zdCI6InZtLmV4YW1wbGUiLCJwYXRoIjoiL3dlcyIsInRscyI6InRscyIsInNuaSI6InZtLmV4YW1wbGUifQ=="
 
 test "parse_link reads vmess links from base64 JSON" {
-    let v = parse_link(VMESS_TEST_LINK) ?? Parsed { kind: "", name: "", address: "" }
+    let v = parse_link(VMESS_TEST_LINK) ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert v.kind == "VMess" && v.address == "vm.example:443" && v.name == "US test node"
-    let no_name = parse_link("vmess://eyJhZGQiOiJoeS5leGFtcGxlIiwicG9ydCI6ODQ0M30=") ?? Parsed { kind: "", name: "", address: "" }
+    let no_name = parse_link("vmess://eyJhZGQiOiJoeS5leGFtcGxlIiwicG9ydCI6ODQ0M30=") ?? Parsed { kind: "", name: "", address: "", link: "" }
     assert no_name.kind == "VMess" && no_name.address == "hy.example:8443" && no_name.name == "Imported VMess"
     assert parse_link("vmess://not-base64!!").is_none()
     assert parse_link("vmess://eyJhZGQiOiJ4LmV4YW1wbGUifQ==").is_none()
@@ -227,7 +227,7 @@ test "singbox_config names a VMess outbound" {
     let ps = parse_inbox(VMESS_TEST_LINK)
     for i in 0..ps.len() {
         let p = ps[i]
-        s.profiles.push(Profile { kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(), latency: 0, up: 0, down: 0, group: 0 })
+        s.profiles.push(Profile { kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(), link: p.link.clone(), latency: 0, up: 0, down: 0, group: 0 })
     }
     s.active = s.profiles.len() - 1u64
     let cfg = singbox_config(s)

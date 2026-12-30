@@ -190,9 +190,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 let addr = s.edit_addr.trim()
                 let kind = if s.edit_kind.trim().len() == 0u64 { s.profiles[i].kind.clone() } else { s.edit_kind.trim().clone() }
                 if addr.len() > 0u64 && valid_addr(addr) {
+                    let old_addr = s.profiles[i].address.clone()
                     s.profiles[i].name = name.clone()
                     s.profiles[i].address = addr.clone()
                     s.profiles[i].kind = kind.clone()
+                    if addr != old_addr { s.profiles[i].link = "" }
                     s.edit_open = false
                     add_log(mut s, "INFO", "Profile edited: [${kind}] ${name} at ${addr}")
                     let id = show_toast(mut s, .Success, "Profile updated.")
@@ -209,6 +211,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 .Some(p) => {
                     s.profiles.push(Profile {
                         kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(),
+                        link: p.link.clone(),
                         latency: 0, up: 0, down: 0, group: s.group
                     })
                     s.active = s.profiles.len() - 1
@@ -611,6 +614,7 @@ fn import_inbox(mut s: State) needs { std.sys.Env, std.sys.Fs } {
         let p = ps[i]
         s.profiles.push(Profile {
             kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(),
+            link: p.link.clone(),
             latency: 0, up: 0, down: 0, group: 0
         })
     }
