@@ -156,7 +156,7 @@ fn remove_profile(mut s: State, i: u64) {
     add_log(mut s, "INFO", "Profile removed: ${gone.name}")
 }
 
-fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     match msg {
         .Navigate(p) => { s.page = p; s.settings_open = false; s.program_open = false; s.edit_open = false }
         .ToggleTheme => s.mode = if s.mode is .Dark { .Light } else { .Dark }
@@ -244,6 +244,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if s.running {
                 s.running = false
                 s.tick_gen += 1
+                run_sh("pkill -f 'sing-box run' 2>/dev/null || true")
                 add_log(mut s, "INFO", "Core stopped.")
                 let id = show_toast(mut s, .Info, "Engine stopped.")
                 cmds.after(std.time.millis(3200), .ExpireToast(id))
@@ -252,6 +253,17 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 cmds.after(std.time.millis(3200), .ExpireToast(id))
             } else {
                 if s.active >= s.profiles.len() { s.active = 0 }
+                // Write generated config for sing-box.
+                let home = home_dir()
+                if home.len() > 0u64 {
+                    let dir = "$home/.config/throne-blood"
+                    let exists = std.sys.Fs.exists(dir) catch { std.sys.IoError { .. } => false }
+                    if !exists { std.sys.Fs.create_dir(dir) catch { std.sys.IoError { .. } => () } }
+                    let cfg = singbox_config(s)
+                    std.sys.write_text("$dir/config.json", cfg) catch { std.sys.IoError { .. } => () }
+                }
+                // Launch sing-box in the background if installed.
+                run_sh("if command -v sing-box >/dev/null 2>&1; then sing-box run -c $$HOME/.config/throne-blood/config.json >/tmp/throne-blood.log 2>&1 & echo started; fi")
                 s.running = true
                 s.uptime = 0
                 s.up = 0
@@ -536,6 +548,15 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 /// Home folder: HOME on Unix, USERPROFILE on Windows.
+/// Run a shell command and ignore its result.
+fn run_sh(move cmd: str) needs { std.sys.Process } {
+    let sh = std.sys.command("sh")
+    sh.args.push("-c")
+    sh.args.push(move cmd)
+    sh.timeout_ns = 3_000_000_000u64
+    let _ = std.sys.Process.run_status(sh) catch { std.sys.IoError { .. } => return }
+}
+
 fn home_dir() -> str needs { std.sys.Env } {
     let h = std.sys.Env.var("HOME") ?? ""
     if h.len() > 0u64 { return h }

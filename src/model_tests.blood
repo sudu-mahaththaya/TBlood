@@ -67,9 +67,9 @@ test "singbox_config follows the active profile, routing mode, and Tun switch" {
     assert cfg.contains("\"final\": \"proxy\"")
     assert !cfg.contains("\"type\": \"tun\"")
 
-    let _ = on(mut s, .SetRouting(.Direct), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .ToggleTun, ui.Cmds.new<Msg>())
-    let _ = on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetRouting(.Direct), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleTun, ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>()) }
     let cfg2 = singbox_config(s)
     assert cfg2.contains("\"type\": \"masque\"")
     assert cfg2.contains("\"server_port\": 1701")
@@ -80,14 +80,14 @@ test "singbox_config follows the active profile, routing mode, and Tun switch" {
 
 test "Program sheet adds a valid link and reports a bad link" {
     let s = initial_state()
-    let _ = on(mut s, .OpenProgram, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .OpenProgram, ui.Cmds.new<Msg>()) }
     assert s.program_open
-    let _ = on(mut s, .SetLink("not a link"), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetLink("not a link"), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .AddFromLink, ui.Cmds.new<Msg>()) }
     assert s.program_open && s.link_error.len() > 0 && s.profiles.len() == 2
 
-    let _ = on(mut s, .SetLink(EXAMPLE_VLESS), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetLink(EXAMPLE_VLESS), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .AddFromLink, ui.Cmds.new<Msg>()) }
     assert !s.program_open && s.link_error.len() == 0 && s.profiles.len() == 3
     assert s.active == 2u64 && s.profiles[2].name == "Amsterdam Node" && s.profiles[2].group == 0u64
     assert s.tone is .Success
@@ -96,72 +96,72 @@ test "Program sheet adds a valid link and reports a bad link" {
 
 test "new profiles join the selected group and groups switch" {
     let s = initial_state()
-    let _ = on(mut s, .SetGroup(1u64), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .SetLink(EXAMPLE_SOCKS), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetGroup(1u64), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .SetLink(EXAMPLE_SOCKS), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .AddFromLink, ui.Cmds.new<Msg>()) }
     assert s.group == 1u64 && group_count(s, 1u64) == 1u64 && group_count(s, 0u64) == 2u64
     assert s.profiles[2].group == 1u64
-    let _ = on(mut s, .OpenGroup(2u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .OpenGroup(2u64), ui.Cmds.new<Msg>()) }
     assert s.group == 2u64 && s.page is .Dashboard
-    let _ = on(mut s, .SetGroup(7u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetGroup(7u64), ui.Cmds.new<Msg>()) }
     assert s.group == 2u64
 }
 
 test "start, tick, and stop control traffic and logs" {
     let s = initial_state()
     assert !s.running && s.log.len() == 3
-    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleRun, ui.Cmds.new<Msg>()) }
     assert s.running && s.uptime == 0 && s.tick_gen == 1u64 && s.tab is .Logs
     assert s.log[s.log.len() - 1u64].contains("sing-box started")
 
     let gen = s.tick_gen
     let before = s.down
-    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .Tick(gen), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .Tick(gen), ui.Cmds.new<Msg>()) }
     assert s.uptime == 2u64 && s.down > before && s.up > 0u64
     assert s.profiles[0].down == s.down && s.profiles[0].up == s.up
     assert s.history.len() == HISTORY_LEN
     assert s.history[HISTORY_LEN - 1u64] > 0u64 && s.history[0] == 0u64
 
     // A late tick from an older run does nothing.
-    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleRun, ui.Cmds.new<Msg>()) }
     assert !s.running && s.tick_gen == 2u64
     let down_at_stop = s.down
-    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .Tick(gen), ui.Cmds.new<Msg>()) }
     assert s.uptime == 2u64 && s.down == down_at_stop
 
     // Start again: counters reset.
-    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleRun, ui.Cmds.new<Msg>()) }
     assert s.running && s.uptime == 0 && s.down == 0 && s.up == 0 && s.tick_gen == 3u64
 }
 
 test "start without profiles shows a warning" {
     let s = initial_state()
-    for _ in 0..2u64 { let _ = on(mut s, .RemoveProfile(0u64), ui.Cmds.new<Msg>()) }
+    for _ in 0..2u64 { let _ = provide { std.sys.Host } { on(mut s, .RemoveProfile(0u64), ui.Cmds.new<Msg>()) } }
     assert s.profiles.len() == 0 && s.active == 0u64
-    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleRun, ui.Cmds.new<Msg>()) }
     assert !s.running && s.tone is .Warning && s.toast_on
 }
 
 test "remove_profile keeps the active index valid" {
     let s = initial_state()
-    let _ = on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .RemoveProfile(1u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .RemoveProfile(1u64), ui.Cmds.new<Msg>()) }
     assert s.profiles.len() == 1 && s.active == 0u64
-    let _ = on(mut s, .RemoveProfile(9u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .RemoveProfile(9u64), ui.Cmds.new<Msg>()) }
     assert s.profiles.len() == 1
 }
 
 test "tools: ping fills latency, reset clears traffic" {
     let s = initial_state()
-    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleRun, ui.Cmds.new<Msg>()) }
     let gen = s.tick_gen
-    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .Tick(gen), ui.Cmds.new<Msg>()) }
     assert s.down > 0u64
-    let _ = on(mut s, .Ping, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .Ping, ui.Cmds.new<Msg>()) }
     assert s.profiles[0].latency == ping_ms(s.profiles[0].address)
     assert s.profiles[0].latency >= 24
-    let _ = on(mut s, .ResetTraffic, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ResetTraffic, ui.Cmds.new<Msg>()) }
     assert s.up == 0u64 && s.down == 0u64 && s.profiles[0].up == 0u64 && history_peak_zero(s)
     assert latency_tone(0) is .Neutral && latency_tone(80) is .Success
     assert latency_tone(150) is .Warning && latency_tone(400) is .Danger
@@ -176,26 +176,26 @@ fn history_peak_zero(s: State) -> bool {
 
 test "theme, navigation, and toasts work like the template" {
     let s = initial_state()
-    let _ = on(mut s, .OpenSettings, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .OpenSettings, ui.Cmds.new<Msg>()) }
     assert s.settings_open
-    let _ = on(mut s, .Navigate(.Tools), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .Navigate(.Tools), ui.Cmds.new<Msg>()) }
     assert s.page is .Tools && !s.settings_open
-    let _ = on(mut s, .SetRouting(.Global), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetRouting(.Global), ui.Cmds.new<Msg>()) }
     assert s.routing is .Global
-    let _ = on(mut s, .ToggleTheme, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleTheme, ui.Cmds.new<Msg>()) }
     assert s.mode is .Light
-    let _ = on(mut s, .SetAccent(.Cyan), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetAccent(.Cyan), ui.Cmds.new<Msg>()) }
     assert s.accent is .Cyan
-    let _ = on(mut s, .SetTab(.Traffic), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .SetTab(.Traffic), ui.Cmds.new<Msg>()) }
     assert s.tab is .Traffic
-    let _ = on(mut s, .ToggleTun, ui.Cmds.new<Msg>())
-    let _ = on(mut s, .ToggleSysProxy, ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleTun, ui.Cmds.new<Msg>()) }
+    let _ = provide { std.sys.Host } { on(mut s, .ToggleSysProxy, ui.Cmds.new<Msg>()) }
     assert s.tun && s.sys_proxy
-    let _ = on(mut s, .ShowToast(.Info, "Saved."), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .ShowToast(.Info, "Saved."), ui.Cmds.new<Msg>()) }
     let id = s.toast_id
-    let _ = on(mut s, .DismissToast(id + 1u64), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .DismissToast(id + 1u64), ui.Cmds.new<Msg>()) }
     assert s.toast_on
-    let _ = on(mut s, .DismissToast(id), ui.Cmds.new<Msg>())
+    let _ = provide { std.sys.Host } { on(mut s, .DismissToast(id), ui.Cmds.new<Msg>()) }
     assert !s.toast_on
     for i in 0..ACCENT_COUNT {
         let a = accent_at(i)
