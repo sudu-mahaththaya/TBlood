@@ -277,7 +277,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 // Launch sing-box and verify it stays up.
                 let sh = std.sys.command("sh")
                 sh.args.push("-c")
-                sh.args.push("if ! command -v sing-box >/dev/null 2>&1; then echo NOSINGBOX; exit 0; fi; sing-box run -c $$HOME/.config/throne-blood/config.json >/tmp/throne-blood.log 2>&1 & SBPID=$$!; sleep 2; if kill -0 $$SBPID 2>/dev/null; then echo OK; else echo FAIL; cat /tmp/throne-blood.log; fi")
+                sh.args.push("SB=; if [ -x $$HOME/.local/bin/sing-box ]; then SB=$$HOME/.local/bin/sing-box; elif command -v sing-box >/dev/null 2>&1; then SB=sing-box; fi; if [ -z \"$$SB\" ]; then echo NOSINGBOX; exit 0; fi; $$SB run -c $$HOME/.config/throne-blood/config.json >/tmp/throne-blood.log 2>&1 & SBPID=$$!; sleep 2; if kill -0 $$SBPID 2>/dev/null; then echo OK; else echo FAIL; cat /tmp/throne-blood.log; fi")
                 sh.timeout_ns = 5_000_000_000u64
                 let out = std.sys.Process.run_status(sh) catch { std.sys.IoError { .. } => std.sys.Output { status: std.sys.Exit.Code { code: 1 }, stdout: "", stderr: "" } }
                 if out.stdout.contains("NOSINGBOX") {
