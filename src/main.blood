@@ -262,8 +262,35 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                     let cfg = singbox_config(s)
                     std.sys.write_text("$dir/config.json", cfg) catch { std.sys.IoError { .. } => () }
                 }
-                // Launch sing-box in the background if installed.
-                run_sh("if command -v sing-box >/dev/null 2>&1; then sing-box run -c $$HOME/.config/throne-blood/config.json >/tmp/throne-blood.log 2>&1 & echo started; fi")
+                // Disable TUN automatically when running without root.
+                if s.tun && !is_root() {
+                    s.tun = false
+                    let id = show_toast(mut s, .Warning, "TUN needs root. Using mixed proxy only (127.0.0.1:2080).")
+                    cmds.after(std.time.millis(4000), .ExpireToast(id))
+                }
+                // Write config again after possible tun change.
+                if home.len() > 0u64 {
+                    let dir = "$home/.config/throne-blood"
+                    let cfg = singbox_config(s)
+                    std.sys.write_text("$dir/config.json", cfg) catch { std.sys.IoError { .. } => () }
+                }
+                // Launch sing-box and verify it stays up.
+                let sh = std.sys.command("sh")
+                sh.args.push("-c")
+                sh.args.push("if ! command -v sing-box >/dev/null 2>&1; then echo NOSINGBOX; exit 0; fi; sing-box run -c $$HOME/.config/throne-blood/config.json >/tmp/throne-blood.log 2>&1 & SBPID=$$!; sleep 2; if kill -0 $$SBPID 2>/dev/null; then echo OK; else echo FAIL; cat /tmp/throne-blood.log; fi")
+                sh.timeout_ns = 5_000_000_000u64
+                let out = std.sys.Process.run_status(sh) catch { std.sys.IoError { .. } => std.sys.Output { status: std.sys.Exit.Code { code: 1 }, stdout: "", stderr: "" } }
+                if out.stdout.contains("NOSINGBOX") {
+                    let id = show_toast(mut s, .Warning, "sing-box not installed. Mixed proxy unavailable.")
+                    cmds.after(std.time.millis(4000), .ExpireToast(id))
+                } else if out.stdout.contains("FAIL") {
+                    let id = show_toast(mut s, .Warning, "sing-box failed to start. See /tmp/throne-blood.log")
+                    cmds.after(std.time.millis(4000), .ExpireToast(id))
+                } else {
+                    let text = "Engine running on 127.0.0.1:2080"
+                    let id = show_toast(mut s, .Success, move text)
+                    cmds.after(std.time.millis(3200), .ExpireToast(id))
+                }
                 s.running = true
                 s.uptime = 0
                 s.up = 0
@@ -280,9 +307,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 }
                 add_log(mut s, "INFO", "route: final=${outbound_type(p.kind)} mode=${routing_label(s.routing)}")
                 add_log(mut s, "INFO", "sing-box started (0.02s)")
-                let text = "Engine running: ${p.name}"
-                let id = show_toast(mut s, .Success, move text)
-                cmds.after(std.time.millis(3200), .ExpireToast(id))
                 cmds.after(std.time.millis(1000), .Tick(s.tick_gen))
             }
         }
@@ -555,6 +579,15 @@ fn run_sh(move cmd: str) needs { std.sys.Process } {
     sh.args.push(move cmd)
     sh.timeout_ns = 3_000_000_000u64
     let _ = std.sys.Process.run_status(sh) catch { std.sys.IoError { .. } => return }
+}
+
+fn is_root() -> bool needs { std.sys.Process } {
+    let sh = std.sys.command("sh")
+    sh.args.push("-c")
+    sh.args.push("id -u")
+    sh.timeout_ns = 1_000_000_000u64
+    let out = std.sys.Process.run_status(sh) catch { std.sys.IoError { .. } => return false }
+    out.stdout.trim() == "0"
 }
 
 fn home_dir() -> str needs { std.sys.Env } {
