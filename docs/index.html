@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TBlood — Proxy Client</title>
+<style>
+  :root { --bg1:#0f172a; --bg2:#1e1b4b; --accent:#ef4444; --accent2:#f97316; --text:#e2e8f0; --muted:#94a3b8; --glass:rgba(255,255,255,0.08); --gb:rgba(255,255,255,0.18); }
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--text);background:radial-gradient(1200px 800px at 20% 10%,#7f1d1d 0%,transparent 60%),radial-gradient(1000px 700px at 80% 90%,#c2410c 0%,transparent 60%),linear-gradient(135deg,var(--bg1),var(--bg2));min-height:100vh}
+  .container{max-width:980px;margin:0 auto;padding:24px}
+  nav{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;margin-bottom:32px;background:var(--glass);border:1px solid var(--gb);border-radius:16px;backdrop-filter:blur(12px)}
+  .logo{font-weight:700;font-size:20px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .nav-links a{color:var(--text);text-decoration:none;margin-left:20px;font-size:14px;opacity:.85}
+  .hero{text-align:center;padding:40px 0 50px}
+  .hero h1{font-size:44px;margin:0 0 12px;background:linear-gradient(90deg,#fff,var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{color:var(--muted);font-size:18px;max-width:680px;margin:0 auto 24px}
+  .btn{display:inline-block;padding:12px 24px;border-radius:12px;text-decoration:none;font-weight:600;margin:6px;transition:transform .2s}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+  .btn-ghost{background:var(--glass);border:1px solid var(--gb);color:var(--text);backdrop-filter:blur(8px)}
+  .btn:hover{transform:translateY(-2px)}
+  .section{margin:50px 0}
+  .section h2{font-size:30px;margin-bottom:8px}
+  .section .sub{color:var(--muted);margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+  .card{background:var(--glass);border:1px solid var(--gb);border-radius:18px;padding:22px;backdrop-filter:blur(14px)}
+  .card h3{margin:0 0 8px;font-size:18px}
+  .card p{color:var(--muted);font-size:14px;line-height:1.5}
+  .install{background:var(--glass);border:1px solid var(--gb);border-radius:18px;padding:26px;backdrop-filter:blur(14px)}
+  .steps{counter-reset:step;list-style:none;padding:0}
+  .steps li{counter-increment:step;margin:10px 0;padding-left:42px;position:relative;color:var(--muted);line-height:1.5}
+  .steps li::before{content:counter(step);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+  .code{background:rgba(0,0,0,.35);border:1px solid var(--gb);border-radius:10px;padding:10px 14px;font-family:monospace;font-size:13px;color:var(--accent2);margin:8px 0;word-break:break-all}
+  footer{text-align:center;color:var(--muted);padding:30px 0 10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="container">
+  <nav>
+    <div class="logo">TBlood</div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/sudu-mahaththaya/TBlood" target="_blank">GitHub</a>
+    </div>
+  </nav>
+  <section class="hero">
+    <h1>TBlood</h1>
+    <p>A proxy client for Sri Lanka. Run profiles, route traffic, and manage connections.</p>
+    <a class="btn btn-primary" href="https://github.com/sudu-mahaththaya/TBlood/releases/latest" target="_blank">Download</a>
+    <a class="btn btn-ghost" href="https://github.com/sudu-mahaththaya/TBlood" target="_blank">Source Code</a>
+  </section>
+  <section id="features" class="section">
+    <h2>Features</h2>
+    <p class="sub">Manage your proxy profiles with ease.</p>
+    <div class="grid">
+      <div class="card"><h3>Profile List</h3><p>Add, remove and select proxy profiles.</p></div>
+      <div class="card"><h3>Run Control</h3><p>Start and stop the proxy with one click.</p></div>
+      <div class="card"><h3>Traffic View</h3><p>See upload and download stats.</p></div>
+      <div class="card"><h3>Config Import</h3><p>Import links from Scout or paste a link.</p></div>
+    </div>
+  </section>
+  <section id="install" class="section">
+    <h2>Installation</h2>
+    <p class="sub">Simple steps for normal users.</p>
+    <div class="install">
+      <h3>Linux</h3>
+      <ol class="steps">
+        <li>Download the Linux build from the releases page.</li>
+        <li>Open a terminal in the download folder.</li>
+        <li>Make it runnable: <div class="code">chmod +x ./throne-blood-linux-x64</div></li>
+        <li>Run it: <div class="code">./throne-blood-linux-x64</div></li>
+      </ol>
+    </div>
+  </section>
+  <footer>TBlood — Proxy client for free internet. Free to use.</footer>
+</div>
+</body>
+</html>
