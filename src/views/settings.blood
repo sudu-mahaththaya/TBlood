@@ -1,0 +1,81 @@
+/// Settings: a centered Obsidian Glass sheet with appearance and engine switches.
+namespace throne
+
+pub fn draw_settings_modal(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(pal.scrim) })
+
+    v.stack("settings", ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
+        let bd = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.rect("backdrop", ui.Box { style: bd, w: .Fill, h: .Fill })
+        v.on_click(.CloseSettings)
+        v.decorative()
+
+        v.col("center", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
+            v.row("middle", ui.Box { h: .Hug, w: .Fill, justify: .Center }) { mut v =>
+                let panel = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(pal.overlay),
+                    border: .Some(pal.border), border_w: 1.0, radius: 14.0,
+                    pad: ui.Insets.all(20.0), shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.45
+                })
+                v.col("panel", ui.Box { style: panel, w: .Fill, max_w: 480.0, h: .Hug, gap: 14.0 }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, .CloseSettings)
+
+                    v.row("header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.col("hl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("t", "Settings", ts(mut v, pal.text, 17.0, ui.FACE_SEMIBOLD))
+                            v.text("s", "Appearance and engine options.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                        }
+                        button_sm(mut v, "close", "Close", .Ghost, pal, .CloseSettings)
+                    }
+                    divider(mut v, "d1", pal)
+
+                    // Theme mode
+                    v.row("theme-row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.col("l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("t", "Appearance", ts(mut v, pal.text, 13.0, ui.FACE_MEDIUM))
+                            v.text("h", "Dark or light Obsidian Glass palette.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                        }
+                        segmented2(mut v, "theme", pal, "Dark", "Light", if s.mode is .Dark { 0u64 } else { 1u64 }, 68.0, .SetTheme(.Dark), .SetTheme(.Light))
+                    }
+
+                    // Accent
+                    v.row("accent-row", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.col("l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("t", "Accent", ts(mut v, pal.text, 13.0, ui.FACE_MEDIUM))
+                            v.text("h", "Highlight color for buttons, chips, and focus.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                        }
+                        v.row("swatches", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                            for i in 0..ACCENT_COUNT {
+                                swatch(mut v, "s${i}", pal, accent_at(i), i == accent_index(s.accent), .SetAccent(accent_at(i)))
+                            }
+                        }
+                    }
+                    divider(mut v, "d2", pal)
+
+                    // Engine
+                    v.text("sec", "ENGINE", ts(mut v, pal.text3, 10.5, ui.FACE_SEMIBOLD))
+                    toggle_row(mut v, "set-tun", pal, "Tun mode", "Add a tun inbound to the generated config.", s.tun, .ToggleTun)
+                    toggle_row(mut v, "set-sys", pal, "System proxy", "Mark the mixed listener as the system proxy. This build only stores the switch.", s.sys_proxy, .ToggleSysProxy)
+                    divider(mut v, "d3", pal)
+
+                    // About
+                    v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                        v.text("t", "ABOUT", ts(mut v, pal.text3, 10.5, ui.FACE_SEMIBOLD))
+                        kv_row(mut v, "a1", pal, "Application", "Throne for Blood 0.1.0")
+                        kv_row(mut v, "a2", pal, "Design", "Obsidian Glass · Blood template")
+                        kv_row(mut v, "a3", pal, "Upstream", "throneproj/Throne (Qt, sing-box)")
+                        kv_row(mut v, "a4", pal, "UI library", "Blood pkg/ui")
+                        kv_row(mut v, "a5", pal, "Mode", "${mode_label(s.mode)} · ${accent_label(s.accent)}")
+                    }
+
+                    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+                        button(mut v, "done", "Done", .Primary, pal, .CloseSettings)
+                    }
+                }
+            }
+            v.spacer("bottom", .Fixed { pt: 0.0 }, .Fill)
+        })
+    }
+}

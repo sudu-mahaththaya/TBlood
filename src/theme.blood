@@ -1,0 +1,157 @@
+/// Obsidian Glass design tokens.
+///
+/// One `Palette` value holds every color the widgets use. `palette(mode, accent)`
+/// builds it for the current mode (dark or light) and the current accent.
+namespace throne
+
+/// Color mode of the app.
+@derive(Copy, Eq, Show) enum Mode { Dark, Light }
+
+/// Selectable accent color. Each accent has a solid fill and a readable text tone.
+@derive(Copy, Eq, Show) enum Accent { Prism, Cyan, Emerald, Amber, Rose, Graphite }
+
+/// Semantic tone for badges, progress bars, and toasts.
+@derive(Copy, Eq, Show) enum Tone { Neutral, Accent, Success, Warning, Danger, Info }
+
+const ACCENT_COUNT: u64 = 6
+
+fn accent_at(i: u64) -> Accent {
+    match i {
+        0 => .Prism, 1 => .Cyan, 2 => .Emerald, 3 => .Amber, 4 => .Rose, _ => .Graphite
+    }
+}
+
+fn accent_index(a: Accent) -> u64 {
+    match a {
+        .Prism => 0u64, .Cyan => 1u64, .Emerald => 2u64, .Amber => 3u64, .Rose => 4u64, .Graphite => 5u64
+    }
+}
+
+fn accent_label(a: Accent) -> str {
+    match a {
+        .Prism => "Prism", .Cyan => "Cyan", .Emerald => "Emerald",
+        .Amber => "Amber", .Rose => "Rose", .Graphite => "Graphite"
+    }
+}
+
+fn mode_label(m: Mode) -> str { if m is .Dark { "Dark" } else { "Light" } }
+
+/// Solid color from a 0xRRGGBB literal.
+fn solid(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+/// Color from a 0xRRGGBB literal and an alpha in 0..1.
+fn ink(hex: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(hex, alpha) }
+
+/// Complete color set for one mode and one accent.
+struct Palette {
+    mode: Mode, accent: Accent,
+    // Surfaces
+    canvas: ui.Color, canvas_top: ui.Color, sidebar: ui.Color, sheet: ui.Color,
+    raised: ui.Color, overlay: ui.Color, scrim: ui.Color,
+    // Control fills
+    control: ui.Color, control_hover: ui.Color, control_press: ui.Color,
+    // Lines
+    border: ui.Color, border_soft: ui.Color, border_strong: ui.Color,
+    // Text
+    text: ui.Color, text2: ui.Color, text3: ui.Color, on_accent: ui.Color,
+    // Accent
+    accent_ui: ui.Color, accent_hover: ui.Color, accent_press: ui.Color,
+    accent_text: ui.Color, accent_soft: ui.Color, accent_border: ui.Color,
+    // Status
+    success: ui.Color, warning: ui.Color, danger: ui.Color, danger_hover: ui.Color,
+    info: ui.Color, neutral: ui.Color,
+    success_soft: ui.Color, warning_soft: ui.Color, danger_soft: ui.Color,
+    info_soft: ui.Color, neutral_soft: ui.Color,
+}
+
+/// (solid, hover, pressed, text, on-accent, text-hex) for a mode and accent.
+fn accent_set(mode: Mode, a: Accent) -> (ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, u32) {
+    if mode is .Dark {
+        match a {
+            .Prism => (solid(0x6461f2u32), solid(0x7a77ffu32), solid(0x5451e0u32), solid(0x8e8cffu32), solid(0xffffffffu32), 0x8e8cffu32)
+            .Cyan => (solid(0x36c5e6u32), solid(0x54d7f2u32), solid(0x27aacbu32), solid(0x4fd3eeu32), solid(0x04141au32), 0x4fd3eeu32)
+            .Emerald => (solid(0x2fc489u32), solid(0x46d99cu32), solid(0x25a874u32), solid(0x46d99cu32), solid(0x04150eu32), 0x46d99cu32)
+            .Amber => (solid(0xf2b54au32), solid(0xf8c565u32), solid(0xe0a23bu32), solid(0xf5bd55u32), solid(0x1a1203u32), 0xf5bd55u32)
+            .Rose => (solid(0xd03a64u32), solid(0xe6507au32), solid(0xb82e56u32), solid(0xff8aa5u32), solid(0xffffffffu32), 0xff8aa5u32)
+            .Graphite => (solid(0x3a3e4au32), solid(0x4c5160u32), solid(0x30333du32), solid(0xd6d9e2u32), solid(0xf4f4f5u32), 0xd6d9e2u32)
+        }
+    } else {
+        match a {
+            .Prism => (solid(0x5653eau32), solid(0x4542d6u32), solid(0x3c39c4u32), solid(0x4f4be0u32), solid(0xffffffffu32), 0x4f4be0u32)
+            .Cyan => (solid(0x0b7fa0u32), solid(0x096b88u32), solid(0x075a73u32), solid(0x0a7899u32), solid(0xffffffffu32), 0x0a7899u32)
+            .Emerald => (solid(0x0b8a5au32), solid(0x09754cu32), solid(0x06613fu32), solid(0x087f53u32), solid(0xffffffffu32), 0x087f53u32)
+            .Amber => (solid(0xb06a00u32), solid(0x995c00u32), solid(0x824d00u32), solid(0xa35f00u32), solid(0xffffffffu32), 0xa35f00u32)
+            .Rose => (solid(0xcf3760u32), solid(0xb52c52u32), solid(0x982344u32), solid(0xc42d58u32), solid(0xffffffffu32), 0xc42d58u32)
+            .Graphite => (solid(0x2b2f38u32), solid(0x3a3f4bu32), solid(0x1f2229u32), solid(0x2b2f38u32), solid(0xffffffffu32), 0x2b2f38u32)
+        }
+    }
+}
+
+fn dark_palette(accent: Accent) -> Palette {
+    let (ui_bg, hover, press, text, on, text_hex) = accent_set(.Dark, accent)
+    Palette {
+        mode: .Dark, accent,
+        canvas: solid(0x07080bu32), canvas_top: solid(0x0f111bu32),
+        sidebar: solid(0x0b0c12u32), sheet: solid(0x0d0e13u32),
+        raised: solid(0x14151cu32), overlay: solid(0x1a1b23u32),
+        scrim: ink(0x02030au32, 0.62),
+        control: ink(0xffffffu32, 0.06), control_hover: ink(0xffffffu32, 0.10),
+        control_press: ink(0xffffffu32, 0.08),
+        border: ink(0xffffffu32, 0.10), border_soft: ink(0xffffffu32, 0.06),
+        border_strong: ink(0xffffffu32, 0.16),
+        text: solid(0xeceef4u32), text2: solid(0xa3a7b5u32), text3: solid(0x888da1u32),
+        on_accent: on,
+        accent_ui: ui_bg, accent_hover: hover, accent_press: press, accent_text: text,
+        accent_soft: ink(text_hex, 0.15), accent_border: ink(text_hex, 0.36),
+        success: solid(0x3dd68cu32), warning: solid(0xf5b544u32), danger: solid(0xff6b6bu32),
+        danger_hover: solid(0xff8585u32), info: solid(0x5cc8f0u32), neutral: solid(0x8a8fa0u32),
+        success_soft: ink(0x3dd68cu32, 0.15), warning_soft: ink(0xf5b544u32, 0.15),
+        danger_soft: ink(0xff6b6bu32, 0.15), info_soft: ink(0x5cc8f0u32, 0.15),
+        neutral_soft: ink(0x8a8fa0u32, 0.15),
+    }
+}
+
+fn light_palette(accent: Accent) -> Palette {
+    let (ui_bg, hover, press, text, on, text_hex) = accent_set(.Light, accent)
+    Palette {
+        mode: .Light, accent,
+        canvas: solid(0xe6e8eeu32), canvas_top: solid(0xeff1f6u32),
+        sidebar: solid(0xf2f3f8u32), sheet: solid(0xfbfbfdu32),
+        raised: solid(0xffffffffu32), overlay: solid(0xffffffffu32),
+        scrim: ink(0x11131au32, 0.38),
+        control: ink(0x111318u32, 0.055), control_hover: ink(0x111318u32, 0.09),
+        control_press: ink(0x111318u32, 0.07),
+        border: ink(0x111318u32, 0.11), border_soft: ink(0x111318u32, 0.07),
+        border_strong: ink(0x111318u32, 0.19),
+        text: solid(0x111318u32), text2: solid(0x4a4f5cu32), text3: solid(0x5e6373u32),
+        on_accent: on,
+        accent_ui: ui_bg, accent_hover: hover, accent_press: press, accent_text: text,
+        accent_soft: ink(text_hex, 0.12), accent_border: ink(text_hex, 0.34),
+        success: solid(0x0a7d50u32), warning: solid(0x9a5800u32), danger: solid(0xc42f35u32),
+        danger_hover: solid(0xd93c42u32), info: solid(0x0a70a0u32), neutral: solid(0x646979u32),
+        success_soft: ink(0x0a7d50u32, 0.12), warning_soft: ink(0x9a5800u32, 0.12),
+        danger_soft: ink(0xc42f35u32, 0.12), info_soft: ink(0x0a70a0u32, 0.12),
+        neutral_soft: ink(0x646979u32, 0.12),
+    }
+}
+
+/// Build the palette for `mode` and `accent`.
+fn palette(mode: Mode, accent: Accent) -> Palette {
+    if mode is .Dark { dark_palette(accent) } else { light_palette(accent) }
+}
+
+/// Foreground color for a semantic tone.
+fn tone_color(p: Palette, t: Tone) -> ui.Color {
+    match t {
+        .Neutral => p.neutral, .Accent => p.accent_text, .Success => p.success,
+        .Warning => p.warning, .Danger => p.danger, .Info => p.info
+    }
+}
+
+/// Soft background color for a semantic tone.
+fn tone_soft(p: Palette, t: Tone) -> ui.Color {
+    match t {
+        .Neutral => p.neutral_soft, .Accent => p.accent_soft, .Success => p.success_soft,
+        .Warning => p.warning_soft, .Danger => p.danger_soft, .Info => p.info_soft
+    }
+}

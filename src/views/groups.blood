@@ -1,0 +1,36 @@
+/// Groups page: Throne's profile groups as a list of cards.
+namespace throne
+
+pub fn draw_groups(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let cap = ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR)
+
+    card(mut v, "groups", pal, |mut v| {
+        v.text("t", "Profile groups", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "The Dashboard table shows only the profiles of the selected group. Open a group to switch the table to it.", cap)
+        for g in 0..GROUPS.len() {
+            let active = s.group == g
+            let row_st = v.style(ui.Style {
+                bg: .Some(if active { pal.accent_soft } else { pal.control }),
+                border: .Some(if active { pal.accent_border } else { pal.border_soft }), border_w: 1.0,
+                radius: 10.0, pad: ui.Insets.xy(12.0, 9.0)
+            })
+            v.row("g${g}", ui.Box { style: row_st, w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                v.col("l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.row("nm", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text("n", GROUPS[g], ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+                        if active { badge(mut v, "ab", "Active", .Accent, pal) }
+                    }
+                    let n = group_count(s, g)
+                    let word = if n == 1u64 { "profile" } else { "profiles" }
+                    v.text("c", "$n $word", cap)
+                }
+                button_sm(mut v, "open${g}", if active { "Open" } else { "Use group" }, .Secondary, pal, .OpenGroup(g))
+            }
+        }
+    })
+
+    card(mut v, "note", pal, |mut v| {
+        v.text("t", "Groups and the engine", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "A profile belongs to the group that was selected when you added it. The active profile is shared by all groups. Throne also supports automatic group selection with latency tests. This build lets you run the latency test from Tools.", cap)
+    })
+}

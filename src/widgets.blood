@@ -1,0 +1,223 @@
+/// Reusable widgets built from `ui.View`, styled only by `Palette`.
+///
+/// Add your own widgets here. Keep them generic over `Msg` so any page can use them.
+namespace throne
+
+/// Text style helper: color, size in points, and face (`ui.FACE_*`).
+fn ts<Msg>(mut v: ui.View<Msg>, color: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, face) })
+}
+
+/// Visual kind of a button.
+@derive(Copy, Eq) enum BtnKind { Primary, Secondary, Ghost, Danger }
+
+fn btn_style<Msg>(mut v: ui.View<Msg>, pal: Palette, kind: BtnKind, small: bool) -> ui.StyleId {
+    let white = ui.Color.from_rgb(0xffffffffu32, 1.0)
+    let (bg, hover, press, fg, bd) = match kind {
+        .Primary => (pal.accent_ui, pal.accent_hover, pal.accent_press, pal.on_accent, pal.accent_ui)
+        .Secondary => (pal.control, pal.control_hover, pal.control_press, pal.text, pal.border)
+        .Ghost => (ui.Color.clear(), pal.control, pal.control_press, pal.text, ui.Color.clear())
+        .Danger => (pal.danger, pal.danger_hover, pal.danger, white, pal.danger)
+    }
+    let pad = if small { ui.Insets.xy(10.0, 4.5) } else { ui.Insets.xy(14.0, 7.0) }
+    let pt: f32 = if small { 12.0 } else { 13.0 }
+    v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(hover), pressed_bg: .Some(press),
+        border: .Some(bd), border_w: 1.0, radius: if small { 7.0 } else { 8.0 }, pad,
+        color: .Some(fg), font: ui.Font.sized(pt, ui.FACE_MEDIUM)
+    })
+}
+
+/// Standard button. Send `msg` when the user clicks it.
+fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, pal: Palette, move msg: Msg) {
+    let st = btn_style(mut v, pal, kind, false)
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Small button for toolbars and inline actions.
+fn button_sm<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, pal: Palette, move msg: Msg) {
+    let st = btn_style(mut v, pal, kind, true)
+    v.button_styled(key, label, st, move msg)
+}
+
+/// Small status chip with a soft tinted background.
+fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, pal: Palette) {
+    let st = v.style(ui.Style {
+        bg: .Some(tone_soft(pal, tone)), corners: .Capsule,
+        pad: ui.Insets.xy(8.0, 2.5)
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Hug, align: .Center }, |mut v| {
+        v.text("label", label, ts(mut v, tone_color(pal, tone), 11.0, ui.FACE_SEMIBOLD))
+    })
+}
+
+/// Round color swatch that sends `msg` on click. Shows a ring when selected.
+fn swatch<Msg>(mut v: ui.View<Msg>, key: str, pal: Palette, accent: Accent, selected: bool, move msg: Msg) {
+    let (ui_bg, _hover, _press, text, _on, _hex) = accent_set(pal.mode, accent)
+    let hit = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(pal.control),
+        pressed_bg: .Some(pal.control_press), radius: 15.0, pad: ui.Insets.zero()
+    })
+    let ring = v.style(ui.Style {
+        bg: .Some(ui_bg), radius: 10.0, border_w: 2.0,
+        border: .Some(if selected { text } else { pal.border })
+    })
+    v.stack(key, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, hit, move msg)
+        v.describe_label("Use ${accent_label(accent)} accent")
+        v.describe(sel_flags(selected), "1")
+        v.row("vis", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.rect("dot", ui.Box { style: ring, w: .Fixed(20.0), h: .Fixed(20.0) })
+        }
+    }
+}
+
+fn sel_flags(selected: bool) -> u8 { if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE } }
+
+fn seg_cell<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, w: f32, selected: bool, pal: Palette, move msg: Msg
+) {
+    let cell = v.style(ui.Style {
+        bg: .Some(if selected { pal.raised } else { ui.Color.clear() })
+        hover_bg: .Some(if selected { pal.raised } else { pal.control })
+        pressed_bg: .Some(pal.control_press)
+        border: .Some(if selected { pal.border } else { ui.Color.clear() })
+        border_w: 1.0, radius: 7.0, pad: ui.Insets.zero()
+    })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, cell, move msg)
+        v.describe_label(label)
+        v.describe(sel_flags(selected), "")
+        v.row("vis", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.text("t", label, ts(mut v, if selected { pal.text } else { pal.text2 }, 12.0, ui.FACE_MEDIUM))
+        }
+    }
+}
+
+/// Two-option segmented control. `sel` is 0 for `a` and 1 for `b`.
+fn segmented2<Msg>(
+    mut v: ui.View<Msg>, key: str, pal: Palette, a: str, b: str,
+    sel: u64, item_w: f32, move ma: Msg, move mb: Msg
+) {
+    let shell = v.style(ui.Style {
+        bg: .Some(pal.control), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 9.0, pad: ui.Insets.all(2.0)
+    })
+    v.row(key, ui.Box { style: shell, w: .Fixed(item_w * 2.0 + 6.0), h: .Fixed(28.0), gap: 2.0 }) { mut v =>
+        seg_cell(mut v, "a", a, item_w, sel == 0, pal, move ma)
+        seg_cell(mut v, "b", b, item_w, sel == 1, pal, move mb)
+    }
+}
+
+/// On/off switch. Sends `msg` when clicked.
+fn toggle<Msg>(mut v: ui.View<Msg>, key: str, pal: Palette, checked: bool, move msg: Msg) {
+    let track = v.style(ui.Style {
+        bg: .Some(if checked { pal.accent_ui } else { pal.control_hover })
+        hover_bg: .Some(if checked { pal.accent_hover } else { pal.border_strong })
+        border: .Some(if checked { pal.accent_ui } else { pal.border }), border_w: 1.0,
+        radius: 10.0, pad: ui.Insets.all(2.0)
+    })
+    let knob = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0xffffffffu32, 1.0)), radius: 7.0,
+        shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.25
+    })
+    v.stack(key, ui.Box { style: track, w: .Fixed(36.0), h: .Fixed(20.0) }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, ui.StyleId.none(), move msg)
+        v.describe_switch(checked)
+        v.row("vis", ui.Box { w: .Fill, h: .Fill, justify: if checked { .End } else { .Start }, align: .Center }) { mut v =>
+            v.decorative()
+            v.rect("knob", ui.Box { style: knob, w: .Fixed(14.0), h: .Fixed(14.0) })
+        }
+    }
+}
+
+/// Setting row: title, optional hint, and a switch on the right.
+fn toggle_row<Msg>(
+    mut v: ui.View<Msg>, key: str, pal: Palette, title: str, hint: str, checked: bool, move msg: Msg
+) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("t", title, ts(mut v, pal.text, 13.0, ui.FACE_MEDIUM))
+            if hint.len() > 0 { v.text("h", hint, ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR)) }
+        }
+        toggle(mut v, "sw", pal, checked, move msg)
+    }
+}
+
+/// Single-line text input. Each edit sends the new text through `send`.
+fn input<Msg>(
+    mut v: ui.View<Msg>, key: str, pal: Palette, placeholder: str, value: str, send: |move str| -> Msg
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(pal.control), hover_bg: .Some(pal.control_hover),
+        border: .Some(pal.border), border_w: 1.0, radius: 8.0,
+        pad: ui.Insets.xy(10.0, 0.0), color: .Some(pal.text),
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR), caret_ink: .Some(pal.accent_ui)
+    })
+    v.field(key, placeholder, value, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: st }, send)
+}
+
+/// Horizontal progress bar of `width` points. `value` is clamped to 0..1.
+fn progress<Msg>(
+    mut v: ui.View<Msg>, key: str, pal: Palette, value: f32, width: f32, tone: Tone
+) {
+    let pct = if value < 0.0 { 0.0 } else if value > 1.0 { 1.0 } else { value }
+    let track = v.style(ui.Style { bg: .Some(pal.control_hover), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(tone_color(pal, tone)), radius: 3.0 })
+    v.row(key, ui.Box { style: track, w: .Fixed(width), h: .Fixed(6.0), gap: 0.0 }) { mut v =>
+        if pct > 0.0 { v.rect("fill", ui.Box { style: fill, w: .Fixed(width * pct), h: .Fill }) }
+    }
+}
+
+/// Raised surface card with padding and a 12 pt radius.
+fn card<Msg>(mut v: ui.View<Msg>, key: str, pal: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style {
+        bg: .Some(pal.raised), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 12.0, pad: ui.Insets.all(16.0)
+    })
+    v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        body(mut v)
+    }
+}
+
+/// Sidebar navigation item. `active` draws the accent tint.
+fn sidebar_item<Msg>(
+    mut v: ui.View<Msg>, key: str, pal: Palette, label: str, active: bool, move msg: Msg
+) {
+    let item = v.style(ui.Style {
+        bg: .Some(if active { pal.accent_soft } else { ui.Color.clear() })
+        hover_bg: .Some(if active { pal.accent_soft } else { pal.control })
+        pressed_bg: .Some(pal.control_press)
+        radius: 8.0, pad: ui.Insets.zero()
+    })
+    let row_st = v.style(ui.Style { pad: ui.Insets.xy(9.0, 0.0) })
+    let dot_st = v.style(ui.Style {
+        bg: .Some(if active { pal.accent_ui } else { ui.Color.clear() }), radius: 3.0
+    })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(34.0) }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, item, move msg)
+        v.describe_label(label)
+        v.describe(sel_flags(active), "")
+        v.row("vis", ui.Box { style: row_st, w: .Fill, h: .Fill, gap: 9.0, align: .Center }) { mut v =>
+            v.decorative()
+            v.rect("dot", ui.Box { style: dot_st, w: .Fixed(6.0), h: .Fixed(6.0) })
+            v.text("t", label, ts(mut v, if active { pal.text } else { pal.text2 }, 13.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }))
+        }
+    }
+}
+
+/// One-point horizontal rule in the soft border color.
+fn divider<Msg>(mut v: ui.View<Msg>, key: str, pal: Palette) {
+    let st = v.style(ui.Style { bg: .Some(pal.border_soft) })
+    v.rect(key, ui.Box { style: st, w: .Fill, h: .Fixed(1.0) })
+}
+
+/// Small uppercase section caption used in the sidebar.
+fn side_caption<Msg>(mut v: ui.View<Msg>, pal: Palette, top: f32, bottom: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(pal.text3), font: ui.Font.sized(10.5, ui.FACE_SEMIBOLD),
+        pad: ui.Insets { left: 10.0, right: 0.0, top, bottom }
+    })
+}

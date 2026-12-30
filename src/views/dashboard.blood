@@ -1,0 +1,296 @@
+/// Dashboard: Throne's main window in the Obsidian Glass shell.
+///
+/// Top toolbar (Program, Settings, Groups, Routing, Tools, power button,
+/// Tun mode, System proxy), group tabs, profile table, and the bottom panel
+/// with Logs, Connections, Traffic Graph, and Runtime Stats.
+namespace throne
+
+fn draw_toolbar(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let bar = v.style(ui.Style {
+        bg: .Some(pal.raised), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 12.0, pad: ui.Insets { left: 10.0, right: 12.0, top: 6.0, bottom: 6.0 }
+    })
+    v.row("toolbar", ui.Box { style: bar, w: .Fill, h: .Fixed(64.0), gap: 8.0, align: .Center }) { mut v =>
+        tile_button(mut v, "tb-program", pal, "Program", "Add profile", s.program_open, .OpenProgram)
+        tile_button(mut v, "tb-settings", pal, "Settings", "Appearance", s.settings_open, .OpenSettings)
+        tile_button(mut v, "tb-groups", pal, "Groups", "${GROUPS.len()} groups", false, .Navigate(.Groups))
+        tile_button(mut v, "tb-routing", pal, "Routing", routing_label(s.routing), false, .Navigate(.Routing))
+        tile_button(mut v, "tb-tools", pal, "Tools", "Config", false, .Navigate(.Tools))
+
+        v.spacer("sp1", .Fixed(6.0), .Fill)
+        v.col("power-col", ui.Box { w: .Hug, h: .Hug, gap: 0.0, align: .Center }) { mut v =>
+            power_button(mut v, "power", pal, s.running, .ToggleRun)
+        }
+        v.col("power-text", ui.Box { w: .Fixed(86.0), h: .Hug, gap: 1.0 }) { mut v =>
+            v.text("t", if s.running { "Stop" } else { "Start" }, ts(mut v, if s.running { pal.danger } else { pal.text }, 13.0, ui.FACE_SEMIBOLD))
+            v.text("c", if s.running { fmt_duration(s.uptime) } else { "Core idle" }, ts(mut v, pal.text3, 11.0, ui.FACE_REGULAR))
+        }
+        v.space()
+        v.col("flags", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+            check_row(mut v, "flag-tun", pal, "Tun mode", s.tun, .ToggleTun)
+            check_row(mut v, "flag-sys", pal, "System proxy", s.sys_proxy, .ToggleSysProxy)
+        }
+    }
+}
+
+fn draw_group_tabs(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let count = group_count(s, s.group)
+    v.row("gtabs", ui.Box { w: .Fill, h: .Fixed(32.0), gap: 4.0, align: .Center }) { mut v =>
+        for g in 0..GROUPS.len() {
+            tab_chip(mut v, "gt${g}", pal, GROUPS[g], s.group == g, .SetGroup(g))
+        }
+        v.space()
+        v.text("gcount", "$count profiles in this group", ts(mut v, pal.text3, 11.5, ui.FACE_REGULAR))
+    }
+}
+
+fn group_count(s: State, g: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.profiles.len() {
+        if s.profiles[i].group == g { n += 1 }
+    }
+    n
+}
+
+fn th_cell(mut v: ui.View<Msg>, key: str, label: str, pal: Palette, w: f32, right: bool) {
+    let st = ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD)
+    if right {
+        v.row(key, ui.Box { w: .Fixed(w), h: .Hug, justify: .End }) { mut v => v.text("t", label, st) }
+    } else {
+        v.row(key, ui.Box { w: .Fixed(w), h: .Hug }) { mut v => v.text("t", label, st) }
+    }
+}
+
+fn table_header(mut v: ui.View<Msg>, pal: Palette) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(12.0, 7.0) })
+    v.row("thead", ui.Box { style: pad, w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        v.row("h-mark", ui.Box { w: .Fixed(26.0), h: .Hug, justify: .Center }) { mut v => v.text("t", "#", ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD)) }
+        th_cell(mut v, "h-type", "TYPE", pal, 104.0, false)
+        v.row("h-addr", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("t", "ADDRESS", ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD)) }
+        v.row("h-name", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("t", "NAME", ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD)) }
+        th_cell(mut v, "h-lat", "LATENCY", pal, 82.0, true)
+        th_cell(mut v, "h-traffic", "TRAFFIC", pal, 190.0, true)
+    }
+}
+
+fn profile_columns(mut v: ui.View<Msg>, pal: Palette, p: Profile, i: u64, active: bool) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) })
+    v.row("cols", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 10.0, align: .Center }) { mut v =>
+        v.row("mark", ui.Box { w: .Fixed(26.0), h: .Hug, justify: .Center, align: .Center }) { mut v =>
+            if active {
+                icon(mut v, "ck", "checkmark", 11.0, 11.0, pal.accent_text)
+            } else {
+                v.text("n", "${i + 1}", ts(mut v, pal.text3, 11.5, ui.FACE_TABULAR_MONO))
+            }
+        }
+        v.row("type", ui.Box { w: .Fixed(104.0), h: .Hug, align: .Center }) { mut v =>
+            badge(mut v, "b", p.kind, if active { .Accent } else { .Neutral }, pal)
+        }
+        v.row("addr-box", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.text("addr", p.address, ts(mut v, pal.text2, 12.5, ui.FACE_TABULAR_MONO))
+        }
+        v.row("name-box", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.text("name", p.name, ts(mut v, if active { pal.text } else { pal.text2 }, 13.0, ui.FACE_MEDIUM))
+        }
+        v.row("lat", ui.Box { w: .Fixed(82.0), h: .Hug, justify: .End, align: .Center }) { mut v =>
+            if p.latency > 0 {
+                badge(mut v, "lb", "${p.latency} ms", latency_tone(p.latency), pal)
+            } else {
+                v.text("nb", "—", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+            }
+        }
+        v.row("traffic", ui.Box { w: .Fixed(190.0), h: .Hug, justify: .End, align: .Center }) { mut v =>
+            v.text("tr", "↑ ${fmt_bytes(p.up)}   ↓ ${fmt_bytes(p.down)}", ts(mut v, pal.text3, 11.5, ui.FACE_TABULAR_MONO))
+        }
+    }
+}
+
+fn profile_row(mut v: ui.View<Msg>, pal: Palette, p: Profile, i: u64, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { pal.accent_soft } else { ui.Color.clear() }),
+        hover_bg: .Some(if active { pal.accent_soft } else { pal.control }),
+        pressed_bg: .Some(pal.control_press),
+        border: .Some(ui.Color.clear()), border_w: 0.0, radius: 0.0, pad: ui.Insets.zero()
+    })
+    v.stack("row${i}", ui.Box { w: .Fill, h: .Fixed(38.0) }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, st, move msg)
+        v.describe_label("${p.name}, ${p.kind}, ${p.address}")
+        v.describe(sel_flags(active), "")
+        profile_columns(mut v, pal, p, i, active)
+    }
+}
+
+fn draw_table(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(pal.raised), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 12.0, clip_children: true
+    })
+    let empty_col = v.style(ui.Style { bg: .Some(pal.control), radius: 10.0, pad: ui.Insets.all(18.0) })
+    v.col("table", ui.Box { style: card_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        table_header(mut v, pal)
+        divider(mut v, "thr", pal)
+        if group_count(s, s.group) == 0 {
+            v.col("empty-wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.col("empty", ui.Box { style: empty_col, w: .Fixed(430.0), h: .Hug, gap: 6.0 }) { mut v =>
+                    v.text("t", "No profiles in ${group_name(s.group)}", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+                    v.text("p", "Open Program to add a profile from a share link. It is added to the selected group.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                    v.row("act", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                        button_sm(mut v, "add", "Add profile", .Primary, pal, .OpenProgram)
+                    }
+                }
+            }
+        } else {
+            v.scroll("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("rows-col", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                    for i in 0..s.profiles.len() {
+                        if s.profiles[i].group == s.group {
+                            profile_row(mut v, pal, s.profiles[i], i, i == s.active, .SetActive(i))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_logs(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 8.0, bottom: 8.0 } })
+    let n = s.log.len()
+    let start = if n > 11u64 { n - 11u64 } else { 0u64 }
+    v.col("logs", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+        for i in start..n {
+            v.text("l${i}", s.log[i], ts(mut v, pal.text2, 11.5, ui.FACE_TABULAR_MONO))
+        }
+    }
+}
+
+fn draw_connections(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 4.0 } })
+    if !s.running {
+        v.col("conns-off", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+            v.text("t", "No connections", ts(mut v, pal.text, 13.0, ui.FACE_SEMIBOLD))
+            v.text("p", "Start the engine to see sample connections for the active profile.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+        }
+        return
+    }
+    v.col("conns", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("ch", ui.Box { style: pad, w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            th_cell(mut v, "ch1", "HOST", pal, 200.0, false)
+            th_cell(mut v, "ch2", "NET", pal, 44.0, false)
+            th_cell(mut v, "ch3", "OUTBOUND", pal, 82.0, false)
+            v.text("ch4", "RULE", ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD))
+            th_cell(mut v, "ch5", "AGE", pal, 74.0, true)
+        }
+        divider(mut v, "cd", pal)
+        v.col("crows", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            for i in 0..CONN_HOSTS.len() {
+                v.row("cr${i}", ui.Box { style: pad, w: .Fill, h: .Fixed(27.0), gap: 10.0, align: .Center }) { mut v =>
+                    v.row("h", ui.Box { w: .Fixed(200.0), h: .Hug }) { mut v =>
+                        v.text("t", CONN_HOSTS[i], ts(mut v, pal.text, 12.0, ui.FACE_TABULAR_MONO))
+                    }
+                    v.row("n", ui.Box { w: .Fixed(44.0), h: .Hug }) { mut v =>
+                        v.text("t", CONN_NET[i], ts(mut v, pal.text3, 11.5, ui.FACE_REGULAR))
+                    }
+                    v.row("o", ui.Box { w: .Fixed(82.0), h: .Hug, align: .Center }) { mut v =>
+                        badge(mut v, "b", CONN_OUT[i], if CONN_OUT[i] == "proxy" { .Accent } else { .Neutral }, pal)
+                    }
+                    v.text("r", CONN_RULE[i], ts(mut v, pal.text2, 12.0, ui.FACE_REGULAR))
+                    v.row("a", ui.Box { w: .Fixed(74.0), h: .Hug, justify: .End }) { mut v =>
+                        v.text("t", "${fmt_duration(CONN_MS[i] + s.uptime)}", ts(mut v, pal.text3, 11.5, ui.FACE_TABULAR_MONO))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn history_peak(s: State) -> u64 {
+    let peak: u64 = 0
+    for i in 0..s.history.len() {
+        if s.history[i] > peak { peak = s.history[i] }
+    }
+    peak
+}
+
+fn draw_traffic(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 14.0, right: 14.0, top: 10.0, bottom: 8.0 } })
+    let peak = history_peak(s)
+    v.col("traffic", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+        v.row("trow", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("l", "TRAFFIC · LAST 24 SECONDS", ts(mut v, pal.text3, 10.5, ui.FACE_SEMIBOLD))
+            v.text("r", "Peak ${fmt_bytes(peak)}/s   ↑ ${fmt_bytes(s.up)}   ↓ ${fmt_bytes(s.down)}", ts(mut v, pal.text2, 11.5, ui.FACE_REGULAR))
+        }
+        v.row("bars", ui.Box { w: .Fill, h: .Fill, gap: 3.0, align: .End }) { mut v =>
+            for i in 0..s.history.len() {
+                let sample = s.history[i]
+                let hgt: f32 = if peak == 0 { 10.0 } else { 10.0 + (sample.to_f32() * 92.0) / peak.to_f32() }
+                let bar = v.style(ui.Style {
+                    bg: .Some(if i + 1u64 == s.history.len() { pal.accent_ui } else { pal.accent_soft }),
+                    radius: 3.0, corners: .Rounded
+                })
+                v.rect("b${i}", ui.Box { style: bar, w: .Fill, h: .Fixed(hgt) })
+            }
+        }
+        v.row("axis", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween }) { mut v =>
+            v.text("a", "24 s ago", ts(mut v, pal.text3, 10.5, ui.FACE_REGULAR))
+            let hint = if s.running { "Live · sample every second" } else { "Engine stopped · press Start to sample" }
+            v.text("b", hint, ts(mut v, pal.text3, 10.5, ui.FACE_REGULAR))
+            v.text("c", "Now", ts(mut v, pal.text3, 10.5, ui.FACE_REGULAR))
+        }
+    }
+}
+
+fn draw_stats(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 14.0, right: 14.0, top: 8.0, bottom: 8.0 } })
+    v.row("stats", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 28.0, align: .Start }) { mut v =>
+        v.col("s1", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            kv_row(mut v, "k1", pal, "Uptime", fmt_duration(s.uptime))
+            kv_row(mut v, "k2", pal, "Active profile", active_name(s))
+            kv_row(mut v, "k3", pal, "Group", group_name(s.group))
+            kv_row(mut v, "k4", pal, "Routing", routing_label(s.routing))
+            kv_row(mut v, "k5", pal, "Connections", if s.running { "${CONN_HOSTS.len()}" } else { "0" })
+        }
+        v.col("s2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            kv_row(mut v, "k6", pal, "Mixed listen", "127.0.0.1:${MIXED_PORT}")
+            kv_row(mut v, "k7", pal, "Tun mode", if s.tun { "On" } else { "Off" })
+            kv_row(mut v, "k8", pal, "System proxy", if s.sys_proxy { "On" } else { "Off" })
+            kv_row(mut v, "k9", pal, "Core", "sing-box 1.15 style (simulated)")
+            kv_row(mut v, "k10", pal, "Uploaded / Downloaded", "↑ ${fmt_bytes(s.up)}  ↓ ${fmt_bytes(s.down)}")
+        }
+    }
+}
+
+fn draw_bottom(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(pal.raised), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 12.0, clip_children: true
+    })
+    v.col("bottom", ui.Box { w: .Fill, h: .Fixed(224.0), gap: 6.0 }) { mut v =>
+        v.row("tabs", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            tab_chip(mut v, "t-logs", pal, "Logs", s.tab is .Logs, .SetTab(.Logs))
+            tab_chip(mut v, "t-conns", pal, "Connections", s.tab is .Connections, .SetTab(.Connections))
+            tab_chip(mut v, "t-traffic", pal, "Traffic Graph", s.tab is .Traffic, .SetTab(.Traffic))
+            tab_chip(mut v, "t-stats", pal, "Runtime Stats", s.tab is .Stats, .SetTab(.Stats))
+            v.space()
+            v.text("sim", "Simulated core · no real traffic is routed", ts(mut v, pal.text3, 11.0, ui.FACE_REGULAR))
+        }
+        v.col("panel", ui.Box { style: card_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            match s.tab {
+                .Logs => draw_logs(mut v, pal, s)
+                .Connections => draw_connections(mut v, pal, s)
+                .Traffic => draw_traffic(mut v, pal, s)
+                .Stats => draw_stats(mut v, pal, s)
+            }
+        }
+    }
+}
+
+pub fn draw_dashboard(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 2.0, bottom: 10.0 } })
+    v.col("dash", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        draw_toolbar(mut v, pal, s)
+        draw_group_tabs(mut v, pal, s)
+        draw_table(mut v, pal, s)
+        draw_bottom(mut v, pal, s)
+    }
+}

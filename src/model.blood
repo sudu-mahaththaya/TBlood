@@ -1,0 +1,351 @@
+/// Throne model: profiles, share-link import, traffic format, and core config text.
+///
+/// The real Throne runs a sing-box core. This Blood build keeps the same data
+/// model and UI, and simulates the core: traffic counters, logs, and config text
+/// are produced from state. No real proxy traffic is routed.
+namespace throne
+
+/// One proxy profile, like a row in Throne's profile table.
+pub struct Profile {
+    kind: str
+    name: str
+    address: str
+    latency: i64
+    up: u64
+    down: u64
+    group: u64
+}
+
+/// Result of parsing one share link.
+pub struct Parsed {
+    kind: str
+    name: str
+    address: str
+}
+
+/// Profile groups shown as tabs above the table.
+pub const GROUPS: [str; 3] = ["Default", "Fast", "Media"]
+
+/// Mixed proxy port shown in the UI and in the generated config.
+pub const MIXED_PORT: u64 = 2080
+
+/// Number of bars in the traffic graph.
+pub const HISTORY_LEN: u64 = 24
+
+pub fn group_name(i: u64) -> str {
+    if i < 3 { GROUPS[i] } else { "Default" }
+}
+
+/// Starting profiles, close to the two rows in Throne's screenshot.
+pub fn initial_profiles() -> Vec<Profile> {
+    let p = Vec.new<Profile>()
+    p.push(Profile { kind: "SOCKS", name: "My Config", address: "127.0.0.1:1080", latency: 0, up: 0, down: 0, group: 0 })
+    p.push(Profile { kind: "MASQUE", name: "My Warp Config", address: "162.159.198.83:1701", latency: 209, up: 0, down: 0, group: 0 })
+    p
+}
+
+pub fn initial_log() -> Vec<str> {
+    let l = Vec.new<str>()
+    l.push("Throne for Blood 0.1.0, powered by the Blood pkg/ui.")
+    l.push("Core model: sing-box style (simulated in this build).")
+    l.push("Press Start to run the selected profile.")
+    l
+}
+
+/// Empty traffic history for the graph.
+pub fn initial_history() -> Vec<u64> {
+    Vec.filled(HISTORY_LEN, 0u64)
+}
+
+/// Owned copy of a string view.
+fn own(s: str) -> str { "${s}" }
+
+/// Split `s` on the first `pat`. Returns owned halves.
+fn split_once(s: str, pat: str) -> Option<(str, str)> {
+    let i = s.find(pat) catch { NotFound { .. } => return .None }
+    .Some((own(s[0..i]), own(s[i + pat.len()..s.len()])))
+}
+
+/// Decode a standard base64 string into UTF-8 text.
+fn decode_b64(s: str) -> Option<str> {
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(s), std.enc.Base64.Standard) catch { std.Malformed { .. } => return .None }
+    let text = std.text.from_utf8(raw) catch { Malformed { .. } => return .None }
+    .Some(text)
+}
+
+/// Percent-decode a link fragment (profile name).
+fn pct_decode(s: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_lossy(mut out, s.trim())
+    out
+}
+
+/// True when `a` looks like `host:port` with a numeric port.
+fn valid_addr(a: str) -> bool {
+    let c = a.find(":") catch { NotFound { .. } => return false }
+    if c == 0u64 || c + 1u64 >= a.len() { return false }
+    std.num.parse_u64(a[c + 1u64..a.len()]) catch { std.Malformed { .. } => return false, std.Overflow { .. } => return false }
+    true
+}
+
+/// Parse a share link into a profile.
+///
+/// Accepts `socks://`, `socks5://`, `http://`, `https://`, `trojan://`,
+/// `vless://`, and `ss://` links. The last `#fragment` becomes the name.
+/// Returns `.None` when the link cannot be understood.
+pub fn parse_link(link: str) -> Option<Parsed> {
+    let t = link.trim()
+    let sep = t.find("://") catch { NotFound { .. } => return .None }
+    let sc = t[0..sep]
+    let kind = if std.text.eq_ignore_ascii_case(sc, "socks") || std.text.eq_ignore_ascii_case(sc, "socks5") {
+        "SOCKS"
+    } else if std.text.eq_ignore_ascii_case(sc, "http") {
+        "HTTP"
+    } else if std.text.eq_ignore_ascii_case(sc, "https") {
+        "HTTPS"
+    } else if std.text.eq_ignore_ascii_case(sc, "trojan") {
+        "Trojan"
+    } else if std.text.eq_ignore_ascii_case(sc, "vless") {
+        "VLESS"
+    } else if std.text.eq_ignore_ascii_case(sc, "ss") {
+        "Shadowsocks"
+    } else if std.text.eq_ignore_ascii_case(sc, "vmess") {
+        "VMess"
+    } else {
+        return .None
+    }
+
+    if kind == "VMess" {
+        return parse_vmess_link(t, sep + 3u64)
+    }
+
+    let after = t[sep + 3u64..t.len()]
+    let hix = after.find("#") ?? u64.MAX
+    let raw_body = if hix == u64.MAX { after } else { after[0..hix] }
+    let raw_name = if hix == u64.MAX { "" } else { after[hix + 1u64..after.len()] }
+
+    // Work on an owned copy. Shadowsocks also accepts a fully base64 body.
+    let text: str = own(raw_body)
+    if kind == "Shadowsocks" && !text.contains("@") {
+        let .Some(decoded) = decode_b64(text) else { return .None }
+        text = decoded
+    }
+    // Drop the query string and a trailing slash.
+    let qix = text.find("?") ?? u64.MAX
+    if qix != u64.MAX { text = own(text[0..qix]) }
+    if text.ends_with("/") { text = own(text[0..text.len() - 1u64]) }
+
+    let at = text.find("@") ?? u64.MAX
+    let address = if at == u64.MAX { own(text) } else { own(text[at + 1u64..text.len()]) }
+    if !valid_addr(address) { return .None }
+
+    let name = if raw_name.trim().len() == 0 {
+        "Imported ${kind}"
+    } else {
+        let n = pct_decode(raw_name)
+        if n.len() == 0 { "Imported ${kind}" } else { n }
+    }
+
+    .Some(Parsed { kind, name, address })
+}
+
+/// Read one string or number field from flat VMess JSON text.
+fn vmess_field(json: str, key: str) -> Option<str> {
+    let needle = "\"$key\""
+    let p = json.find(needle) catch { NotFound { .. } => return .None }
+    let bs = std.bytes.of_str(json)
+    let i = p + needle.len()
+    while i < bs.len() && (bs[i] == 32u8 || bs[i] == 9u8 || bs[i] == 10u8 || bs[i] == 13u8) { i += 1u64 }
+    if i >= bs.len() || bs[i] != 58u8 { return .None }
+    i += 1u64
+    while i < bs.len() && (bs[i] == 32u8 || bs[i] == 9u8 || bs[i] == 10u8 || bs[i] == 13u8) { i += 1u64 }
+    if i >= bs.len() { return .None }
+    if bs[i] == 34u8 {
+        let start = i + 1u64
+        let j = start
+        while j < bs.len() {
+            if bs[j] == 92u8 { j += 2u64; continue }
+            if bs[j] == 34u8 { return .Some(own(json[start..j])) }
+            j += 1u64
+        }
+        return .None
+    }
+    let start = i
+    while i < bs.len() && ((bs[i] >= 48u8 && bs[i] <= 57u8) || bs[i] == 45u8) { i += 1u64 }
+    if i > start { return .Some(own(json[start..i])) }
+    .None
+}
+
+/// Parse a `vmess://base64(json)` link. The JSON holds the name (`ps`), `add`, `port`.
+fn parse_vmess_link(t: str, body_at: u64) -> Option<Parsed> {
+    let after = t[body_at..t.len()]
+    let hix = after.find("#") catch { NotFound { .. } => after.len() }
+    let body = after[0..hix]
+    let .Some(json) = decode_b64(body) else { return .None }
+    let .Some(add) = vmess_field(json, "add") else { return .None }
+    let .Some(port_txt) = vmess_field(json, "port") else { return .None }
+    let port = port_txt.trim()
+    if port.len() == 0u64 { return .None }
+    std.num.parse_u64(port) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    let address = "${add.trim()}:${port}"
+    if !valid_addr(address) { return .None }
+    let ps = vmess_field(json, "ps") ?? ""
+    let name = if ps.trim().len() == 0u64 { "Imported VMess" } else { ps.trim().clone() }
+    .Some(Parsed { kind: "VMess", name, address })
+}
+
+/// Read links from the Scout inbox text, one link per line. Bad lines are skipped.
+pub fn parse_inbox(text: str) -> Vec<Parsed> {
+    let out = Vec.new<Parsed>()
+    let lines = std.text.split(text, "\n")
+    for i in 0..lines.len() {
+        let link = lines[i].trim()
+        if link.len() == 0u64 { continue }
+        match parse_link(link) {
+            .Some(p) => out.push(p),
+            .None => ()
+        }
+    }
+    out
+}
+
+/// Host part of a `host:port` address.
+fn addr_host(a: str) -> str {
+    let c = a.find(":") ?? u64.MAX
+    if c == u64.MAX { own(a) } else { own(a[0..c]) }
+}
+
+/// Port part of a `host:port` address (0 when missing).
+fn addr_port(a: str) -> u64 {
+    let c = a.find(":") ?? u64.MAX
+    if c == u64.MAX { 0u64 } else { std.num.parse_u64(a[c + 1u64..a.len()]) ?? 0u64 }
+}
+
+/// Stable "ping" value in milliseconds for an address. Same input, same result.
+pub fn ping_ms(addr: str) -> i64 {
+    let bs = std.bytes.of_str(addr)
+    let h: u64 = 7
+    for i in 0..bs.len() {
+        h = (h * 31u64 + bs[i].to_u64()) % 9973u64
+    }
+    24 + (h % 190u64).to_i64()
+}
+
+fn pad2(n: u64) -> str {
+    if n < 10u64 { "0${n}" } else { "${n}" }
+}
+
+/// `HH:MM:SS` text for a number of seconds.
+pub fn fmt_duration(secs: u64) -> str {
+    let h = secs / 3600u64
+    let m = (secs % 3600u64) / 60u64
+    let s = secs % 60u64
+    "${pad2(h)}:${pad2(m)}:${pad2(s)}"
+}
+
+/// Human byte count with two decimals: `512 B`, `2.00 KiB`, `1.50 MiB`.
+pub fn fmt_bytes(n: u64) -> str {
+    if n < 1024u64 { return "${n} B" }
+    let units: [str; 3] = ["KiB", "MiB", "GiB"]
+    let unit: u64 = 1024u64
+    let ui: u64 = 0u64
+    while ui + 1u64 < 3u64 && n / unit >= 1024u64 {
+        unit *= 1024u64
+        ui += 1u64
+    }
+    let whole = n / unit
+    let frac = (n % unit) * 100u64 / unit
+    if frac < 10u64 { "${whole}.0${frac} ${units[ui]}" } else { "${whole}.${frac} ${units[ui]}" }
+}
+
+/// Outbound type name for the generated core config.
+fn outbound_type(kind: str) -> str {
+    match kind {
+        "SOCKS" => "socks",
+        "HTTP" => "http",
+        "HTTPS" => "http",
+        "Trojan" => "trojan",
+        "VLESS" => "vless",
+        "VMess" => "vmess",
+        "Shadowsocks" => "shadowsocks",
+        "MASQUE" => "masque",
+        _ => "custom"
+    }
+}
+
+/// Route description: `(final outbound, has rule set)`.
+fn route_for(mode: RoutingMode) -> (str, bool) {
+    match mode {
+        .Rule => ("proxy", true),
+        .Global => ("proxy", false),
+        .Direct => ("direct", false)
+    }
+}
+
+/// Build a sing-box style JSON config from the current state.
+///
+/// This text is what the Tools page shows. It is not sent to a real core.
+pub fn singbox_config(s: State) -> str {
+    let out = "{\n"
+    out.push("  \"log\": { \"level\": \"info\", \"timestamp\": true },\n")
+    out.push("  \"inbounds\": [\n")
+    if s.tun {
+        out.push("    {\n")
+        out.push("      \"type\": \"tun\", \"tag\": \"tun-in\",\n")
+        out.push("      \"interface_name\": \"tun0\", \"auto_route\": true\n")
+        out.push("    },\n")
+    }
+    out.push("    {\n")
+    out.push("      \"type\": \"mixed\", \"tag\": \"mixed-in\",\n")
+    out.push("      \"listen\": \"127.0.0.1\", \"listen_port\": ${MIXED_PORT}\n")
+    out.push("    }\n")
+    out.push("  ],\n")
+    out.push("  \"outbounds\": [\n")
+    if s.active < s.profiles.len() {
+        let p = s.profiles[s.active]
+        let host = addr_host(p.address)
+        let port = addr_port(p.address)
+        out.push("    {\n")
+        if p.kind == "MASQUE" {
+            out.push("      \"type\": \"masque\", \"tag\": \"proxy\",\n")
+            out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
+            out.push("      \"note\": \"custom outbound, adjust for your core\"\n")
+        } else if p.kind == "HTTPS" {
+            out.push("      \"type\": \"http\", \"tag\": \"proxy\",\n")
+            out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
+            out.push("      \"tls\": { \"enabled\": true }\n")
+        } else {
+            out.push("      \"type\": \"${outbound_type(p.kind)}\", \"tag\": \"proxy\",\n")
+            out.push("      \"server\": \"$host\", \"server_port\": $port\n")
+        }
+        out.push("    },\n")
+    } else {
+        out.push("    { \"type\": \"direct\", \"tag\": \"proxy\" },\n")
+    }
+    out.push("    { \"type\": \"direct\", \"tag\": \"direct\" }\n")
+    out.push("  ],\n")
+    let (final, rules) = route_for(s.routing)
+    out.push("  \"route\": {\n")
+    if rules {
+        out.push("    \"rules\": [\n")
+        out.push("      { \"ip_is_private\": true, \"outbound\": \"direct\" },\n")
+        out.push("      { \"domain_suffix\": [\"local\"], \"outbound\": \"direct\" }\n")
+        out.push("    ],\n")
+    }
+    out.push("    \"final\": \"$final\",\n")
+    out.push("    \"auto_detect_interface\": true\n")
+    out.push("  }\n")
+    out.push("}\n")
+    out
+}
+
+/// Sample connection rows shown while the engine runs.
+pub const CONN_HOSTS: [str; 5] = [
+    "api.ipify.org", "cdn.jsdelivr.net", "github.com", "gateway.icloud.com", "fonts.gstatic.com"
+]
+pub const CONN_NET: [str; 5] = ["tcp", "tcp", "tcp", "udp", "tcp"]
+pub const CONN_OUT: [str; 5] = ["proxy", "proxy", "proxy", "direct", "proxy"]
+pub const CONN_RULE: [str; 5] = [
+    "final", "geosite:geolocation-!cn", "geosite:geolocation-!cn", "ip_is_private", "geosite:geolocation-!cn"
+]
+pub const CONN_MS: [u64; 5] = [4120, 820, 1530, 96, 340]

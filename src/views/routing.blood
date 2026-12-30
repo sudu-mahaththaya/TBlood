@@ -1,0 +1,74 @@
+/// Routing page: routing mode and a short summary of the rule set.
+namespace throne
+
+fn routing_cell<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, w: f32, selected: bool, pal: Palette, move msg: Msg
+) {
+    seg_cell(mut v, key, label, w, selected, pal, move msg)
+}
+
+pub fn draw_routing(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let cap = ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR)
+    let mono = ts(mut v, pal.text2, 12.0, ui.FACE_TABULAR_MONO)
+
+    card(mut v, "mode", pal, |mut v| {
+        v.text("t", "Routing mode", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "Controls the final outbound in the generated core config. The change applies the next time the engine starts.", cap)
+        let shell = v.style(ui.Style {
+            bg: .Some(pal.control), border: .Some(pal.border_soft), border_w: 1.0,
+            radius: 9.0, pad: ui.Insets.all(2.0)
+        })
+        v.row("seg", ui.Box { style: shell, w: .Fixed(3.0 * 92.0 + 10.0), h: .Fixed(32.0), gap: 2.0 }) { mut v =>
+            routing_cell(mut v, "m-rule", "Rule", 92.0, s.routing is .Rule, pal, .SetRouting(.Rule))
+            routing_cell(mut v, "m-global", "Global", 92.0, s.routing is .Global, pal, .SetRouting(.Global))
+            routing_cell(mut v, "m-direct", "Direct", 92.0, s.routing is .Direct, pal, .SetRouting(.Direct))
+        }
+        let mode_st = v.style(ui.Style {
+            bg: .Some(pal.control), border: .Some(pal.border_soft), border_w: 1.0,
+            radius: 9.0, pad: ui.Insets.all(12.0)
+        })
+        v.row("hint", ui.Box { style: mode_st, w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            badge(mut v, "mb", routing_label(s.routing), .Accent, pal)
+            v.text("h", routing_hint(s.routing), ts(mut v, pal.text2, 12.5, ui.FACE_REGULAR))
+        }
+        let name = active_name(s)
+        let final = match s.routing {
+            .Direct => "direct",
+            .Rule => "proxy (${name})",
+            .Global => "proxy (${name})"
+        }
+        v.row("final", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("k", "Final outbound", ts(mut v, pal.text2, 12.5, ui.FACE_REGULAR))
+            v.text("v", final, ts(mut v, pal.text, 12.5, ui.FACE_SEMIBOLD))
+        }
+    })
+
+    card(mut v, "rules", pal, |mut v| {
+        v.text("t", "Rule summary", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        if s.routing is .Rule {
+            v.text("p", "Rule mode sends private addresses and local names direct, then falls back to the active profile.", cap)
+            v.col("rl", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.row("r1", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("a", "ip_is_private", mono)
+                    v.text("b", "→", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                    badge(mut v, "x", "direct", .Neutral, pal)
+                }
+                v.row("r2", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("a", "domain_suffix: local", mono)
+                    v.text("b", "→", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                    badge(mut v, "x", "direct", .Neutral, pal)
+                }
+                v.row("r3", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("a", "final", mono)
+                    v.text("b", "→", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                    badge(mut v, "x", "proxy", .Accent, pal)
+                }
+            }
+        } else if s.routing is .Global {
+            v.text("p", "Global mode has no rule set. Every connection leaves through the active profile.", cap)
+        } else {
+            v.text("p", "Direct mode has no rule set. Every connection leaves without the proxy.", cap)
+        }
+        v.text("n", "The real Throne core supports full sing-box route rules, rule sets, and per-group routing profiles. This build shows a compact subset.", ts(mut v, pal.text3, 11.5, ui.FACE_REGULAR))
+    })
+}

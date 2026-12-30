@@ -1,0 +1,131 @@
+/// Throne widgets built on top of the Obsidian Glass widgets.
+namespace throne
+
+/// Draw a small monochrome icon from the ui symbol table.
+fn icon(mut v: ui.View<Msg>, key: str, sym: str, w: f32, h: f32, color: ui.Color) {
+    let spec = ui.IconSpec { kind: .Symbol, weight: 2u8, pt_size: w, tint: .Color { color } }
+    v.icon(key, sym, ui.Size { w, h }, spec)
+}
+
+/// Toolbar tile that opens a page or a sheet. Shows a label and a short caption.
+fn tile_button(
+    mut v: ui.View<Msg>, key: str, pal: Palette, label: str, caption: str, active: bool, move msg: Msg
+) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { pal.accent_soft } else { pal.control }),
+        hover_bg: .Some(if active { pal.accent_soft } else { pal.control_hover }),
+        pressed_bg: .Some(pal.control_press),
+        border: .Some(if active { pal.accent_border } else { pal.border_soft }), border_w: 1.0,
+        radius: 10.0, pad: ui.Insets.zero()
+    })
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0) })
+    v.stack(key, ui.Box { w: .Fixed(88.0), h: .Fixed(52.0) }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, st, move msg)
+        v.describe_label("${label}: ${caption}")
+        v.col("vis", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 1.0, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.text("l", label, ts(mut v, if active { pal.accent_text } else { pal.text }, 12.5, ui.FACE_SEMIBOLD))
+            v.text("c", caption, ts(mut v, pal.text3, 10.5, ui.FACE_REGULAR))
+        }
+    }
+}
+
+/// Small tab chip with an accent tint when selected.
+fn tab_chip(mut v: ui.View<Msg>, key: str, pal: Palette, label: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { pal.accent_soft } else { ui.Color.clear() }),
+        hover_bg: .Some(if active { pal.accent_soft } else { pal.control }),
+        pressed_bg: .Some(pal.control_press),
+        border: .Some(if active { pal.accent_border } else { ui.Color.clear() }), border_w: 1.0,
+        radius: 7.0, pad: ui.Insets.zero()
+    })
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(11.0, 5.0) })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, st, move msg)
+        v.describe_label(label)
+        v.describe(sel_flags(active), "")
+        v.row("vis", ui.Box { style: pad, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.text("t", label, ts(mut v, if active { pal.accent_text } else { pal.text2 }, 12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }))
+        }
+    }
+}
+
+/// Checkbox row (square box + label). Clicking anywhere on the row sends `msg`.
+fn check_row(mut v: ui.View<Msg>, key: str, pal: Palette, label: str, checked: bool, move msg: Msg) {
+    let hit = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(pal.control), pressed_bg: .Some(pal.control_press),
+        radius: 7.0, pad: ui.Insets.zero()
+    })
+    let box_st = v.style(ui.Style {
+        bg: .Some(if checked { pal.accent_ui } else { pal.control }),
+        border: .Some(if checked { pal.accent_ui } else { pal.border_strong }), border_w: 1.0,
+        radius: 4.0
+    })
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(6.0, 5.0) })
+    v.stack(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, hit, move msg)
+        v.describe_label(label)
+        v.describe_switch(checked)
+        v.row("vis", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+            v.decorative()
+            v.stack("box", ui.Box { style: box_st, w: .Fixed(16.0), h: .Fixed(16.0) }) { mut v =>
+                v.row("glyph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    if checked { icon(mut v, "ck", "checkmark", 10.0, 10.0, pal.on_accent) }
+                }
+            }
+            v.text("l", label, ts(mut v, pal.text, 12.5, ui.FACE_MEDIUM))
+        }
+    }
+}
+
+/// Round start/stop control, like Throne's power button.
+fn power_button(mut v: ui.View<Msg>, key: str, pal: Palette, running: bool, move msg: Msg) {
+    let bg = if running { pal.danger } else { pal.accent_ui }
+    let hover = if running { pal.danger_hover } else { pal.accent_hover }
+    let st = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(hover), pressed_bg: .Some(bg),
+        border: .Some(ink(0xffffffffu32, 0.18)), border_w: 1.5, radius: 27.0, pad: ui.Insets.zero(),
+        shadow_blur: if running { 18.0 } else { 0.0 }, shadow_dy: 0.0,
+        shadow_alpha: if running { 0.35 } else { 0.0 }
+    })
+    let white = ui.Color.from_rgb(0xffffffffu32, 1.0)
+    let sq = v.style(ui.Style { bg: .Some(white), radius: 4.0 })
+    v.stack(key, ui.Box { w: .Fixed(54.0), h: .Fixed(54.0), align: .Center, justify: .Center }) { mut v =>
+        v.button_box("act", "", .Fill, .Fill, st, move msg)
+        v.describe_label(if running { "Stop engine" } else { "Start engine" })
+        v.describe_switch(running)
+        v.row("vis", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            if running {
+                v.rect("stop", ui.Box { style: sq, w: .Fixed(15.0), h: .Fixed(15.0) })
+            } else {
+                icon(mut v, "play", "play.fill", 20.0, 20.0, pal.on_accent)
+            }
+        }
+    }
+}
+
+/// Keys-and-values row for stats and about sections.
+fn kv_row(mut v: ui.View<Msg>, key: str, pal: Palette, k: str, value: str) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text("k", k, ts(mut v, pal.text2, 12.5, ui.FACE_REGULAR))
+        v.text("v", value, ts(mut v, pal.text, 12.5, ui.FACE_MEDIUM))
+    }
+}
+
+/// Colored status dot of `size` points.
+fn status_dot(mut v: ui.View<Msg>, key: str, color: ui.Color, size: f32) {
+    let st = v.style(ui.Style { bg: .Some(color), radius: size * 0.5 })
+    v.rect(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size) })
+}
+
+/// Five badge colors for profile latency: green fast, amber medium, red slow, neutral untested.
+fn latency_tone(ms: i64) -> Tone {
+    if ms <= 0 { .Neutral } else if ms < 120 { .Success } else if ms < 260 { .Warning } else { .Danger }
+}
+
+/// Section caption in the Obsidian style.
+fn caption_style(mut v: ui.View<Msg>, pal: Palette) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(pal.text3), font: ui.Font.sized(10.5, ui.FACE_SEMIBOLD) })
+}

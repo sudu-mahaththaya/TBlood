@@ -1,0 +1,55 @@
+/// Tools page: latency test, traffic reset, generated config, and profile cleanup.
+namespace throne
+
+pub fn draw_tools(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let cap = ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR)
+    let mono = ts(mut v, pal.text2, 11.5, ui.FACE_TABULAR_MONO)
+
+    card(mut v, "tools", pal, |mut v| {
+        v.text("t", "Core tools", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "Test latency fills the Latency column with a stable value per address. Reset clears the upload and download counters.", cap)
+        v.row("btns", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            button(mut v, "ping", "Test latency", .Primary, pal, .Ping)
+            button(mut v, "reset", "Reset traffic counters", .Secondary, pal, .ResetTraffic)
+        }
+        v.text("note", "The proxy core is simulated in this Blood build. It does not open sockets or change real network settings. The values come from state and timers.", ts(mut v, pal.text3, 11.5, ui.FACE_REGULAR))
+    })
+
+    card(mut v, "config", pal, |mut v| {
+        v.text("t", "Generated core config", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "sing-box style JSON built from the active profile, routing mode, and Tun switch. Copy it into a real sing-box setup if you want to route traffic.", cap)
+        let cfg = singbox_config(s)
+        let lines = cfg.lines()
+        let code_st = v.style(ui.Style {
+            bg: .Some(pal.control), border: .Some(pal.border_soft), border_w: 1.0,
+            radius: 9.0, pad: ui.Insets.all(12.0)
+        })
+        v.col("code", ui.Box { style: code_st, w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            for i in 0..lines.len() {
+                v.text("ln${i}", lines[i], mono)
+            }
+        }
+    })
+
+    card(mut v, "manage", pal, |mut v| {
+        v.text("t", "Manage profiles", ts(mut v, pal.text, 13.5, ui.FACE_SEMIBOLD))
+        v.text("p", "Remove a profile from the list. If it was active, the next profile becomes active.", cap)
+        if s.profiles.len() == 0 {
+            v.text("none", "No profiles. Open Program to add one from a share link.", cap)
+        } else {
+            for i in 0..s.profiles.len() {
+                let p = s.profiles[i]
+                v.row("mp${i}", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                    v.col("l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                        v.row("nm", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.text("n", p.name, ts(mut v, pal.text, 13.0, ui.FACE_MEDIUM))
+                            if i == s.active { badge(mut v, "ab", "Active", .Accent, pal) }
+                        }
+                        v.text("d", "${p.kind} · ${p.address} · ${group_name(p.group)}", cap)
+                    }
+                    button_sm(mut v, "rm${i}", "Remove", .Danger, pal, .RemoveProfile(i))
+                }
+            }
+        }
+    })
+}

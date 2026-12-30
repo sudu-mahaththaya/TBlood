@@ -1,0 +1,525 @@
+/// Throne for Blood: proxy client UI/UX rebuilt from throneproj/Throne,
+/// in the Obsidian Glass design system from the Blood template.
+///
+/// App flow: `draw(s, v)` describes the window from `State`, and `on(s, msg, cmds)`
+/// changes `State` when the user acts. `main()` opens the window with `ui.run`.
+namespace throne
+
+/// Top-level pages shown in the sidebar.
+@derive(Copy, Eq, Show) enum Page { Dashboard, Groups, Routing, Tools }
+
+/// Routing mode of the generated core config.
+@derive(Copy, Eq, Show) enum RoutingMode { Rule, Global, Direct }
+
+/// Tabs of the bottom panel on the Dashboard.
+@derive(Copy, Eq, Show) enum BottomTab { Logs, Connections, Traffic, Stats }
+
+/// App state. Draw from it in `draw`; change it in `on`.
+struct State {
+    page: Page = .Dashboard
+    mode: Mode = .Dark
+    accent: Accent = .Prism
+    running: bool = false
+    tun: bool = false
+    sys_proxy: bool = false
+    routing: RoutingMode = .Rule
+    group: u64 = 0
+    active: u64 = 0
+    tab: BottomTab = .Logs
+    profiles: Vec<Profile>
+    log: Vec<str>
+    history: Vec<u64>
+    uptime: u64 = 0
+    up: u64 = 0
+    down: u64 = 0
+    tick_gen: u64 = 0
+    program_open: bool = false
+    settings_open: bool = false
+    link_in: str = ""
+    link_error: str = ""
+    toast_on: bool = false
+    toast_id: u64 = 0
+    toast_msg: str = ""
+    tone: Tone = .Info
+}
+
+/// Every user action and timer that can change state.
+@derive(Eq, Show) enum Msg {
+    Navigate(Page)
+    SetTheme(Mode)
+    ToggleTheme
+    SetAccent(Accent)
+    OpenSettings
+    CloseSettings
+    OpenProgram
+    CloseProgram
+    SetLink(str)
+    AddFromLink
+    RemoveProfile(u64)
+    SetActive(u64)
+    ToggleRun
+    Tick(u64)
+    ToggleTun
+    ToggleSysProxy
+    SetRouting(RoutingMode)
+    SetGroup(u64)
+    OpenGroup(u64)
+    SetTab(BottomTab)
+    Ping
+    ResetTraffic
+    ShowToast(Tone, str)
+    ExpireToast(u64)
+    DismissToast(u64)
+}
+
+fn initial_state() -> State {
+    State {
+        profiles: initial_profiles(),
+        log: initial_log(),
+        history: initial_history()
+    }
+}
+
+fn page_title(p: Page) -> str {
+    match p {
+        .Dashboard => "Dashboard", .Groups => "Groups", .Routing => "Routing", .Tools => "Tools"
+    }
+}
+
+fn page_subtitle(p: Page) -> str {
+    match p {
+        .Dashboard => "Profiles, engine control, and live logs."
+        .Groups => "Profile groups. Each group holds its own profile list."
+        .Routing => "How the proxy core routes traffic."
+        .Tools => "Core tools, generated config, and profile cleanup."
+    }
+}
+
+fn routing_label(r: RoutingMode) -> str {
+    match r { .Rule => "Rule", .Global => "Global", .Direct => "Direct" }
+}
+
+fn routing_hint(r: RoutingMode) -> str {
+    match r {
+        .Rule => "Private domains go direct. Other traffic uses the active profile."
+        .Global => "All traffic uses the active profile."
+        .Direct => "All traffic goes direct. The proxy is bypassed."
+    }
+}
+
+fn tab_label(t: BottomTab) -> str {
+    match t { .Logs => "Logs", .Connections => "Connections", .Traffic => "Traffic Graph", .Stats => "Runtime Stats" }
+}
+
+/// Add one log line with the current uptime stamp.
+fn add_log(mut s: State, level: str, move text: str) {
+    let stamp = fmt_duration(s.uptime)
+    let line = "[$stamp] [$level] $text"
+    s.log.push(move line)
+}
+
+/// Set the toast state and return its id.
+fn show_toast(mut s: State, tone: Tone, move text: str) -> u64 {
+    s.toast_id += 1
+    s.toast_on = true
+    s.tone = tone
+    s.toast_msg = text
+    s.toast_id
+}
+
+fn active_name(s: State) -> str {
+    if s.active < s.profiles.len() { "${s.profiles[s.active].name}" } else { "No profile" }
+}
+
+fn remove_profile(mut s: State, i: u64) {
+    if i >= s.profiles.len() { return }
+    let gone = s.profiles.swap_remove(i) catch { NotFound { .. } => return }
+    if s.profiles.len() == 0 {
+        s.active = 0
+    } else if i < s.active {
+        s.active -= 1
+    } else if s.active >= s.profiles.len() {
+        s.active = s.profiles.len() - 1
+    }
+    add_log(mut s, "INFO", "Profile removed: ${gone.name}")
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Navigate(p) => { s.page = p; s.settings_open = false; s.program_open = false }
+        .ToggleTheme => s.mode = if s.mode is .Dark { .Light } else { .Dark }
+        .SetTheme(m) => s.mode = m
+        .SetAccent(a) => s.accent = a
+        .OpenSettings => { s.settings_open = true; s.program_open = false }
+        .CloseSettings => s.settings_open = false
+        .OpenProgram => { s.program_open = true; s.settings_open = false; s.link_error = "" }
+        .CloseProgram => s.program_open = false
+        .SetLink(t) => { s.link_in = t; s.link_error = "" }
+        .AddFromLink => {
+            match parse_link(s.link_in) {
+                .Some(p) => {
+                    s.profiles.push(Profile {
+                        kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(),
+                        latency: 0, up: 0, down: 0, group: s.group
+                    })
+                    s.active = s.profiles.len() - 1
+                    s.link_in = ""
+                    s.link_error = ""
+                    s.program_open = false
+                    s.page = .Dashboard
+                    add_log(mut s, "INFO", "Profile added: [${p.kind}] ${p.name} at ${p.address}")
+                    let text = "Added profile ${p.name}."
+                    let id = show_toast(mut s, .Success, move text)
+                    cmds.after(std.time.millis(3200), .ExpireToast(id))
+                }
+                .None => {
+                    s.link_error = "Cannot read this link. Use a socks, http(s), trojan, vless, or ss link."
+                    let id = show_toast(mut s, .Warning, "Share link not valid.")
+                    cmds.after(std.time.millis(3200), .ExpireToast(id))
+                }
+            }
+        }
+        .RemoveProfile(i) => {
+            remove_profile(mut s, i)
+            let id = show_toast(mut s, .Info, "Profile removed.")
+            cmds.after(std.time.millis(3200), .ExpireToast(id))
+        }
+        .SetActive(i) => {
+            if i < s.profiles.len() {
+                s.active = i
+                let p = s.profiles[i]
+                add_log(mut s, "INFO", "Profile selected: [${p.kind}] ${p.name}")
+            }
+        }
+        .ToggleRun => {
+            if s.running {
+                s.running = false
+                s.tick_gen += 1
+                add_log(mut s, "INFO", "Core stopped.")
+                let id = show_toast(mut s, .Info, "Engine stopped.")
+                cmds.after(std.time.millis(3200), .ExpireToast(id))
+            } else if s.profiles.len() == 0 {
+                let id = show_toast(mut s, .Warning, "Add a profile first.")
+                cmds.after(std.time.millis(3200), .ExpireToast(id))
+            } else {
+                if s.active >= s.profiles.len() { s.active = 0 }
+                s.running = true
+                s.uptime = 0
+                s.up = 0
+                s.down = 0
+                s.history = initial_history()
+                s.tick_gen += 1
+                let p = s.profiles[s.active]
+                s.tab = .Logs
+                add_log(mut s, "INFO", "Core started: sing-box 1.15.0-alpha.16 (simulated)")
+                add_log(mut s, "INFO", ">>>>>>> Starting profile [${p.kind}] ${p.name}")
+                add_log(mut s, "INFO", "inbound/mixed[mixed-in]: tcp server started at 127.0.0.1:${MIXED_PORT}")
+                if s.tun {
+                    add_log(mut s, "INFO", "inbound/tun[tun-in]: auto_route enabled on tun0")
+                }
+                add_log(mut s, "INFO", "route: final=${outbound_type(p.kind)} mode=${routing_label(s.routing)}")
+                add_log(mut s, "INFO", "sing-box started (0.02s)")
+                let text = "Engine running: ${p.name}"
+                let id = show_toast(mut s, .Success, move text)
+                cmds.after(std.time.millis(3200), .ExpireToast(id))
+                cmds.after(std.time.millis(1000), .Tick(s.tick_gen))
+            }
+        }
+        .Tick(gen) => {
+            if s.running && gen == s.tick_gen {
+                s.uptime += 1
+                let d = 4096u64 + ((s.uptime * 7919u64) % 24576u64)
+                let u = 1024u64 + ((s.uptime * 104729u64) % 6144u64)
+                s.down += d
+                s.up += u
+                if s.active < s.profiles.len() {
+                    s.profiles[s.active].down += d
+                    s.profiles[s.active].up += u
+                }
+                s.history.push(d + u)
+                if s.history.len() > HISTORY_LEN {
+                    let start = s.history.len() - HISTORY_LEN
+                    s.history = s.history.slice(start, s.history.len())
+                }
+                cmds.after(std.time.millis(1000), .Tick(gen))
+            }
+        }
+        .ToggleTun => {
+            s.tun = !s.tun
+            add_log(mut s, "INFO", if s.tun { "tun mode: on for the next start (simulated)" } else { "tun mode: off" })
+            let id = if s.tun {
+                show_toast(mut s, .Info, "Tun mode is on for the next start.")
+            } else {
+                show_toast(mut s, .Info, "Tun mode is off.")
+            }
+            cmds.after(std.time.millis(3200), .ExpireToast(id))
+        }
+        .ToggleSysProxy => {
+            s.sys_proxy = !s.sys_proxy
+            add_log(mut s, "INFO", if s.sys_proxy { "system proxy: 127.0.0.1:2080 (simulated)" } else { "system proxy: off" })
+            let id = if s.sys_proxy {
+                show_toast(mut s, .Info, "System proxy switch is on.")
+            } else {
+                show_toast(mut s, .Info, "System proxy switch is off.")
+            }
+            cmds.after(std.time.millis(3200), .ExpireToast(id))
+        }
+        .SetRouting(r) => {
+            s.routing = r
+            add_log(mut s, "INFO", "route mode: ${routing_label(r)}")
+        }
+        .SetGroup(g) => {
+            if g < 3u64 {
+                s.group = g
+                add_log(mut s, "INFO", "Group selected: ${group_name(g)}")
+            }
+        }
+        .OpenGroup(g) => {
+            if g < 3u64 {
+                s.group = g
+                s.page = .Dashboard
+                add_log(mut s, "INFO", "Group selected: ${group_name(g)}")
+            }
+        }
+        .SetTab(t) => s.tab = t
+        .Ping => {
+            if s.profiles.len() > 0 {
+                for i in 0..s.profiles.len() {
+                    s.profiles[i].latency = ping_ms(s.profiles[i].address)
+                }
+                add_log(mut s, "INFO", "Latency test finished for ${s.profiles.len()} profiles.")
+                let id = show_toast(mut s, .Success, "Latency test finished.")
+                cmds.after(std.time.millis(3200), .ExpireToast(id))
+            } else {
+                let id = show_toast(mut s, .Warning, "No profile to test.")
+                cmds.after(std.time.millis(3200), .ExpireToast(id))
+            }
+        }
+        .ResetTraffic => {
+            s.up = 0
+            s.down = 0
+            for i in 0..s.profiles.len() {
+                s.profiles[i].up = 0
+                s.profiles[i].down = 0
+            }
+            s.history = initial_history()
+            add_log(mut s, "INFO", "Traffic counters reset.")
+        }
+        .ShowToast(tone, text) => {
+            let id = show_toast(mut s, tone, move text)
+            cmds.after(std.time.millis(3200), .ExpireToast(id))
+        }
+        .ExpireToast(id) => { if s.toast_on && s.toast_id == id { s.toast_on = false } }
+        .DismissToast(id) => { if s.toast_on && s.toast_id == id { s.toast_on = false } }
+    }
+    move cmds
+}
+
+fn draw_sidebar(s: State, mut v: ui.View<Msg>, pal: Palette) {
+    let sb = v.style(ui.Style {
+        bg: .Some(pal.sidebar), border: .Some(pal.border_soft), border_w: 1.0, radius: 12.0,
+        pad: ui.Insets { left: 10.0, right: 10.0, top: 12.0, bottom: 10.0 }
+    })
+    let brand_pad = v.style(ui.Style { pad: ui.Insets { left: 6.0, right: 6.0, top: 2.0, bottom: 10.0 } })
+    let logo = v.style(ui.Style { bg: .Some(pal.accent_ui), radius: 8.0 })
+    let eng_st = v.style(ui.Style {
+        bg: .Some(pal.raised), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 10.0, pad: ui.Insets.all(10.0)
+    })
+    let mix_st = v.style(ui.Style { bg: .Some(pal.control), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0) })
+
+    v.col("sidebar", ui.Box { style: sb, w: .Fixed(228.0), h: .Fill, gap: 2.0 }) { mut v =>
+        // Brand
+        v.row("brand", ui.Box { style: brand_pad, w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            v.stack("logo", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0) }) { mut v =>
+                v.rect("tile", ui.Box { style: logo, w: .Fill, h: .Fill })
+                v.row("glyph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.text("o", "T", ts(mut v, pal.on_accent, 15.0, ui.FACE_BOLD))
+                }
+            }
+            v.col("bl", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }) { mut v =>
+                v.text("n", "Throne", ts(mut v, pal.text, 14.0, ui.FACE_SEMIBOLD))
+                v.text("v", "Blood edition 0.1.0", ts(mut v, pal.text3, 11.0, ui.FACE_REGULAR))
+            }
+        }
+
+        // Navigation
+        v.text("sec1", "WORKSPACE", side_caption(mut v, pal, 8.0, 4.0))
+        sidebar_item(mut v, "nav-dash", pal, "Dashboard", s.page is .Dashboard, .Navigate(.Dashboard))
+        sidebar_item(mut v, "nav-groups", pal, "Groups", s.page is .Groups, .Navigate(.Groups))
+        sidebar_item(mut v, "nav-routing", pal, "Routing", s.page is .Routing, .Navigate(.Routing))
+        sidebar_item(mut v, "nav-tools", pal, "Tools", s.page is .Tools, .Navigate(.Tools))
+
+        // Engine card
+        v.text("sec2", "ENGINE", side_caption(mut v, pal, 12.0, 4.0))
+        v.col("engine", ui.Box { style: eng_st, w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+            v.row("st", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                status_dot(mut v, "dot", if s.running { pal.success } else { pal.neutral }, 7.0)
+                v.text("t", if s.running { "Engine running" } else { "Engine stopped" },
+                    ts(mut v, if s.running { pal.success } else { pal.text2 }, 12.0, ui.FACE_SEMIBOLD))
+            }
+            v.text("p", active_name(s), ts(mut v, pal.text, 12.5, ui.FACE_MEDIUM))
+            v.text("g", "${group_name(s.group)} group · ${routing_label(s.routing)} route", ts(mut v, pal.text3, 11.0, ui.FACE_REGULAR))
+            v.row("mix", ui.Box { style: mix_st, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.text("ml", "Mixed", ts(mut v, pal.text3, 11.0, ui.FACE_REGULAR))
+                v.text("mv", "127.0.0.1:${MIXED_PORT}", ts(mut v, pal.text2, 11.5, ui.FACE_TABULAR_MONO))
+            }
+        }
+
+        v.spacer("sp", .Fill, .Fill)
+        let up = fmt_bytes(s.up)
+        let down = fmt_bytes(s.down)
+        v.text("sec3", "SESSION", side_caption(mut v, pal, 4.0, 4.0))
+        v.text("sum", "Up $up   Down $down", ts(mut v, pal.text2, 11.5, ui.FACE_REGULAR))
+        divider(mut v, "sd", pal)
+        v.spacer("sp2", .Fill, .Fixed(8.0))
+        sidebar_item(mut v, "nav-settings", pal, "Settings", s.settings_open, .OpenSettings)
+        v.text("foot", "Inspired by Throne · Obsidian Glass", ts(mut v, pal.text3, 10.5, ui.FACE_REGULAR))
+    }
+}
+
+fn draw_titlebar(s: State, mut v: ui.View<Msg>, pal: Palette) {
+    let bar = v.style(ui.Style { pad: ui.Insets { left: 22.0, right: 14.0, top: 0.0, bottom: 0.0 } })
+    v.row("titlebar", ui.Box { style: bar, w: .Fill, h: .Fixed(40.0), align: .Center, gap: 8.0 }) { mut v =>
+        v.text("crumb", "THRONE  /  ${page_title(s.page)}", ts(mut v, pal.text3, 11.0, ui.FACE_SEMIBOLD))
+        v.space()
+        button_sm(mut v, "quick-theme", if s.mode is .Dark { "Light mode" } else { "Dark mode" }, .Ghost, pal, .ToggleTheme)
+        button_sm(mut v, "quick-settings", "Settings", .Secondary, pal, .OpenSettings)
+    }
+}
+
+fn draw_page_header(s: State, mut v: ui.View<Msg>, pal: Palette) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 2.0, bottom: 12.0 } })
+    v.col("pagehead", ui.Box { style: pad, w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.text("t", page_title(s.page), ts(mut v, pal.text, 20.0, ui.FACE_SEMIBOLD))
+        v.text("s", page_subtitle(s.page), ts(mut v, pal.text2, 12.5, ui.FACE_REGULAR))
+    }
+}
+
+fn draw_statusbar(s: State, mut v: ui.View<Msg>, pal: Palette) {
+    let bar = v.style(ui.Style { pad: ui.Insets { left: 16.0, right: 16.0, top: 0.0, bottom: 0.0 } })
+    let txt = ts(mut v, pal.text2, 11.5, ui.FACE_REGULAR)
+    let muted = ts(mut v, pal.text3, 11.5, ui.FACE_REGULAR)
+    let up = fmt_bytes(s.up)
+    let down = fmt_bytes(s.down)
+    v.col("status-wrap", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        divider(mut v, "sbtop", pal)
+        v.row("statusbar", ui.Box { style: bar, w: .Fill, h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            status_dot(mut v, "dot", if s.running { pal.success } else { pal.neutral }, 6.0)
+            let left = if s.running {
+                "[${group_name(s.group)}] ${active_name(s)} · ${fmt_duration(s.uptime)}"
+            } else {
+                "Engine stopped · ${s.profiles.len()} profiles"
+            }
+            v.text("st", left, txt)
+            v.space()
+            if s.tun { v.text("tun", "TUN", ts(mut v, pal.warning, 11.0, ui.FACE_SEMIBOLD)) }
+            if s.sys_proxy { v.text("sys", "System proxy", ts(mut v, pal.warning, 11.0, ui.FACE_SEMIBOLD)) }
+            v.text("mix", "Mixed: 127.0.0.1:${MIXED_PORT}", muted)
+            v.text("tr", "↑ $up   ↓ $down", txt)
+        }
+    }
+}
+
+fn draw_toast(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let pass = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("toast-layer", ui.Box { style: pass, w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(18.0) }) { mut v =>
+        let st = v.style(ui.Style {
+            overlay: true, blocks_input: false, bg: .Some(pal.overlay),
+            border: .Some(tone_color(pal, s.tone)), border_w: 1.0, radius: 10.0,
+            pad: ui.Insets { left: 14.0, right: 8.0, top: 8.0, bottom: 8.0 },
+            shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4
+        })
+        v.row("toast", ui.Box { style: st, w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            status_dot(mut v, "dot", tone_color(pal, s.tone), 8.0)
+            v.text("msg", s.toast_msg, ts(mut v, pal.text, 12.5, ui.FACE_MEDIUM))
+            button_sm(mut v, "dismiss", "Dismiss", .Ghost, pal, .DismissToast(s.toast_id))
+        }
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let pal = palette(s.mode, s.accent)
+    let root_st = v.style(ui.Style {
+        bg: .Some(pal.canvas),
+        gradient: .Some(ui.Gradient { from: pal.canvas_top, to: pal.canvas, vertical: true })
+    })
+    let frame_st = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(pal.sheet), border: .Some(pal.border_soft), border_w: 1.0,
+        radius: 12.0, clip_children: true,
+        gradient: .Some(ui.Gradient { from: pal.raised, to: pal.sheet, vertical: true })
+    })
+    let scroll_st = v.style(ui.Style { clip_children: true })
+    let content_st = v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 24.0, top: 4.0, bottom: 24.0 } })
+
+    v.stack("root", ui.Box { style: root_st, w: .Fill, h: .Fill }) { mut v =>
+        v.row("frame", ui.Box { style: frame_st, w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+            draw_sidebar(s, mut v, pal)
+            v.col("sheet", ui.Box { style: sheet_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                draw_titlebar(s, mut v, pal)
+                if s.page is .Dashboard {
+                    draw_dashboard(mut v, pal, s)
+                } else {
+                    draw_page_header(s, mut v, pal)
+                    v.scroll("body", ui.Box { style: scroll_st, w: .Fill, h: .Fill }) { mut v =>
+                        v.row("wrap", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+                            v.col("content", ui.Box { style: content_st, w: .Fill, max_w: 920.0, h: .Hug, gap: 14.0 }) { mut v =>
+                                match s.page {
+                                    .Dashboard => {}
+                                    .Groups => draw_groups(mut v, pal, s)
+                                    .Routing => draw_routing(mut v, pal, s)
+                                    .Tools => draw_tools(mut v, pal, s)
+                                }
+                            }
+                        }
+                    }
+                }
+                draw_statusbar(s, mut v, pal)
+            }
+        }
+        if s.settings_open { draw_settings_modal(mut v, pal, s) }
+        if s.program_open { draw_program_modal(mut v, pal, s) }
+        if s.toast_on { draw_toast(mut v, pal, s) }
+    }
+}
+
+/// Home folder: HOME on Unix, USERPROFILE on Windows.
+fn home_dir() -> str needs { std.sys.Env } {
+    let h = std.sys.Env.var("HOME") ?? ""
+    if h.len() > 0u64 { return h }
+    std.sys.Env.var("USERPROFILE") ?? ""
+}
+
+/// Load links that Scout wrote to ~/.config/throne-blood/inbox.txt, then clear the file.
+fn import_inbox(mut s: State) needs { std.sys.Env, std.sys.Fs } {
+    let home = home_dir()
+    if home.len() == 0u64 { return }
+    let file = "$home/.config/throne-blood/inbox.txt"
+    let exists = std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => false }
+    if !exists { return }
+    let raw = std.sys.Fs.read_regular_bounded(file, 262144u64) catch { std.sys.IoError { .. } => return }
+    let text = std.text.from_utf8(raw.into_vec()) catch { Malformed { .. } => return }
+    let ps = parse_inbox(text)
+    if ps.len() == 0u64 { return }
+    for i in 0..ps.len() {
+        let p = ps[i]
+        s.profiles.push(Profile {
+            kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(),
+            latency: 0, up: 0, down: 0, group: 0
+        })
+    }
+    let n = ps.len()
+    s.active = s.profiles.len() - n
+    add_log(mut s, "INFO", "Scout import: ${n} profile(s) loaded from inbox.")
+    std.sys.write_text(file, "") catch { std.sys.IoError { .. } => add_log(mut s, "WARN", "Cannot clear the Scout inbox file.") }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let st = initial_state()
+        import_inbox(mut st)
+        provide { ui.WindowHost } { ui.run("Throne for Blood - Obsidian Glass", 1200.0, 820.0, st, draw, on) }
+    }
+}

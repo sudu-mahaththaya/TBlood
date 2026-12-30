@@ -1,0 +1,237 @@
+/// Tests for the Throne model and state flow: run with `blood test`.
+namespace throne
+
+test "parse_link reads socks links with and without user info" {
+    let a = parse_link("socks://127.0.0.1:1080#Local SOCKS") ?? Parsed { kind: "", name: "", address: "" }
+    assert a.kind == "SOCKS" && a.address == "127.0.0.1:1080" && a.name == "Local SOCKS"
+    let b = parse_link("socks5://dXNlcjpwYXNz@10.0.0.5:1080#Remote/") ?? Parsed { kind: "", name: "", address: "" }
+    assert b.kind == "SOCKS" && b.address == "10.0.0.5:1080" && b.name == "Remote/"
+}
+
+test "parse_link reads ss links in both forms" {
+    let a = parse_link(EXAMPLE_SS) ?? Parsed { kind: "", name: "", address: "" }
+    assert a.kind == "Shadowsocks" && a.address == "5.6.7.8:8388" && a.name == "Tokyo"
+    let b = parse_link("ss://YWVzLTI1Ni1nY206cHc=@5.6.7.8:8388#Tokyo") ?? Parsed { kind: "", name: "", address: "" }
+    assert b.kind == "Shadowsocks" && b.address == "5.6.7.8:8388" && b.name == "Tokyo"
+}
+
+test "parse_link reads vless links, strips the query, and decodes the name" {
+    let a = parse_link(EXAMPLE_VLESS) ?? Parsed { kind: "", name: "", address: "" }
+    assert a.kind == "VLESS" && a.address == "example.com:443" && a.name == "Amsterdam Node"
+}
+
+test "parse_link reads http, https, and trojan links" {
+    let h = parse_link("http://user:pass@proxy.local:8080#Office") ?? Parsed { kind: "", name: "", address: "" }
+    assert h.kind == "HTTP" && h.address == "proxy.local:8080" && h.name == "Office"
+    let s = parse_link("https://proxy.local:443") ?? Parsed { kind: "", name: "", address: "" }
+    assert s.kind == "HTTPS" && s.address == "proxy.local:443" && s.name == "Imported HTTPS"
+    let t = parse_link("trojan://secret@trojan.example:443?security=tls#Frankfurt") ?? Parsed { kind: "", name: "", address: "" }
+    assert t.kind == "Trojan" && t.address == "trojan.example:443" && t.name == "Frankfurt"
+}
+
+test "parse_link rejects bad links" {
+    assert parse_link("").is_none()
+    assert parse_link("hello world").is_none()
+    assert parse_link("ftp://127.0.0.1:21").is_none()
+    assert parse_link("socks://127.0.0.1").is_none()
+    assert parse_link("socks://:1080").is_none()
+    assert parse_link("socks://127.0.0.1:notaport").is_none()
+}
+
+test "fmt_bytes and fmt_duration format numbers" {
+    assert fmt_bytes(512u64) == "512 B"
+    assert fmt_bytes(1024u64) == "1.00 KiB"
+    assert fmt_bytes(2048u64) == "2.00 KiB"
+    assert fmt_bytes(1572864u64) == "1.50 MiB"
+    assert fmt_bytes(1610612736u64) == "1.50 GiB"
+    assert fmt_duration(0u64) == "00:00:00"
+    assert fmt_duration(83u64) == "00:01:23"
+    assert fmt_duration(3661u64) == "01:01:01"
+}
+
+test "ping_ms is stable per address and inside the expected range" {
+    let a = ping_ms("127.0.0.1:1080")
+    let b = ping_ms("example.com:443")
+    assert a == ping_ms("127.0.0.1:1080")
+    assert a >= 24 && a < 214
+    assert b >= 24 && b < 214
+}
+
+test "singbox_config follows the active profile, routing mode, and Tun switch" {
+    let s = initial_state()
+    let cfg = singbox_config(s)
+    assert cfg.contains("\"type\": \"socks\"")
+    assert cfg.contains("\"server\": \"127.0.0.1\"")
+    assert cfg.contains("\"listen_port\": 2080")
+    assert cfg.contains("\"ip_is_private\"")
+    assert cfg.contains("\"final\": \"proxy\"")
+    assert !cfg.contains("\"type\": \"tun\"")
+
+    let _ = on(mut s, .SetRouting(.Direct), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .ToggleTun, ui.Cmds.new<Msg>())
+    let _ = on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>())
+    let cfg2 = singbox_config(s)
+    assert cfg2.contains("\"type\": \"masque\"")
+    assert cfg2.contains("\"server_port\": 1701")
+    assert cfg2.contains("\"type\": \"tun\"")
+    assert cfg2.contains("\"final\": \"direct\"")
+    assert !cfg2.contains("\"ip_is_private\"")
+}
+
+test "Program sheet adds a valid link and reports a bad link" {
+    let s = initial_state()
+    let _ = on(mut s, .OpenProgram, ui.Cmds.new<Msg>())
+    assert s.program_open
+    let _ = on(mut s, .SetLink("not a link"), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    assert s.program_open && s.link_error.len() > 0 && s.profiles.len() == 2
+
+    let _ = on(mut s, .SetLink(EXAMPLE_VLESS), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    assert !s.program_open && s.link_error.len() == 0 && s.profiles.len() == 3
+    assert s.active == 2u64 && s.profiles[2].name == "Amsterdam Node" && s.profiles[2].group == 0u64
+    assert s.tone is .Success
+    assert s.log[s.log.len() - 1u64].contains("Amsterdam Node")
+}
+
+test "new profiles join the selected group and groups switch" {
+    let s = initial_state()
+    let _ = on(mut s, .SetGroup(1u64), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .SetLink(EXAMPLE_SOCKS), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .AddFromLink, ui.Cmds.new<Msg>())
+    assert s.group == 1u64 && group_count(s, 1u64) == 1u64 && group_count(s, 0u64) == 2u64
+    assert s.profiles[2].group == 1u64
+    let _ = on(mut s, .OpenGroup(2u64), ui.Cmds.new<Msg>())
+    assert s.group == 2u64 && s.page is .Dashboard
+    let _ = on(mut s, .SetGroup(7u64), ui.Cmds.new<Msg>())
+    assert s.group == 2u64
+}
+
+test "start, tick, and stop control traffic and logs" {
+    let s = initial_state()
+    assert !s.running && s.log.len() == 3
+    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    assert s.running && s.uptime == 0 && s.tick_gen == 1u64 && s.tab is .Logs
+    assert s.log[s.log.len() - 1u64].contains("sing-box started")
+
+    let gen = s.tick_gen
+    let before = s.down
+    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    assert s.uptime == 2u64 && s.down > before && s.up > 0u64
+    assert s.profiles[0].down == s.down && s.profiles[0].up == s.up
+    assert s.history.len() == HISTORY_LEN
+    assert s.history[HISTORY_LEN - 1u64] > 0u64 && s.history[0] == 0u64
+
+    // A late tick from an older run does nothing.
+    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    assert !s.running && s.tick_gen == 2u64
+    let down_at_stop = s.down
+    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    assert s.uptime == 2u64 && s.down == down_at_stop
+
+    // Start again: counters reset.
+    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    assert s.running && s.uptime == 0 && s.down == 0 && s.up == 0 && s.tick_gen == 3u64
+}
+
+test "start without profiles shows a warning" {
+    let s = initial_state()
+    for _ in 0..2u64 { let _ = on(mut s, .RemoveProfile(0u64), ui.Cmds.new<Msg>()) }
+    assert s.profiles.len() == 0 && s.active == 0u64
+    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    assert !s.running && s.tone is .Warning && s.toast_on
+}
+
+test "remove_profile keeps the active index valid" {
+    let s = initial_state()
+    let _ = on(mut s, .SetActive(1u64), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .RemoveProfile(1u64), ui.Cmds.new<Msg>())
+    assert s.profiles.len() == 1 && s.active == 0u64
+    let _ = on(mut s, .RemoveProfile(9u64), ui.Cmds.new<Msg>())
+    assert s.profiles.len() == 1
+}
+
+test "tools: ping fills latency, reset clears traffic" {
+    let s = initial_state()
+    let _ = on(mut s, .ToggleRun, ui.Cmds.new<Msg>())
+    let gen = s.tick_gen
+    let _ = on(mut s, .Tick(gen), ui.Cmds.new<Msg>())
+    assert s.down > 0u64
+    let _ = on(mut s, .Ping, ui.Cmds.new<Msg>())
+    assert s.profiles[0].latency == ping_ms(s.profiles[0].address)
+    assert s.profiles[0].latency >= 24
+    let _ = on(mut s, .ResetTraffic, ui.Cmds.new<Msg>())
+    assert s.up == 0u64 && s.down == 0u64 && s.profiles[0].up == 0u64 && history_peak_zero(s)
+    assert latency_tone(0) is .Neutral && latency_tone(80) is .Success
+    assert latency_tone(150) is .Warning && latency_tone(400) is .Danger
+}
+
+fn history_peak_zero(s: State) -> bool {
+    for i in 0..s.history.len() {
+        if s.history[i] != 0u64 { return false }
+    }
+    true
+}
+
+test "theme, navigation, and toasts work like the template" {
+    let s = initial_state()
+    let _ = on(mut s, .OpenSettings, ui.Cmds.new<Msg>())
+    assert s.settings_open
+    let _ = on(mut s, .Navigate(.Tools), ui.Cmds.new<Msg>())
+    assert s.page is .Tools && !s.settings_open
+    let _ = on(mut s, .SetRouting(.Global), ui.Cmds.new<Msg>())
+    assert s.routing is .Global
+    let _ = on(mut s, .ToggleTheme, ui.Cmds.new<Msg>())
+    assert s.mode is .Light
+    let _ = on(mut s, .SetAccent(.Cyan), ui.Cmds.new<Msg>())
+    assert s.accent is .Cyan
+    let _ = on(mut s, .SetTab(.Traffic), ui.Cmds.new<Msg>())
+    assert s.tab is .Traffic
+    let _ = on(mut s, .ToggleTun, ui.Cmds.new<Msg>())
+    let _ = on(mut s, .ToggleSysProxy, ui.Cmds.new<Msg>())
+    assert s.tun && s.sys_proxy
+    let _ = on(mut s, .ShowToast(.Info, "Saved."), ui.Cmds.new<Msg>())
+    let id = s.toast_id
+    let _ = on(mut s, .DismissToast(id + 1u64), ui.Cmds.new<Msg>())
+    assert s.toast_on
+    let _ = on(mut s, .DismissToast(id), ui.Cmds.new<Msg>())
+    assert !s.toast_on
+    for i in 0..ACCENT_COUNT {
+        let a = accent_at(i)
+        assert palette(.Dark, a).accent == a && palette(.Light, a).accent == a
+    }
+}
+
+const VMESS_TEST_LINK: str = "vmess://eyJ2IjoiMiIsInBzIjoiVVMgdGVzdCBub2RlIiwiYWRkIjoidm0uZXhhbXBsZSIsInBvcnQiOiI0NDMiLCJpZCI6ImU0NmU4ZjFhLTRhMDktNDYxMC1hNGQ2LWQ3YzJkOTBiNmQyOSIsImFpZCI6IjAiLCJzY3kiOiJhdXRvIiwibmV0Ijoid3MiLCJ0eXBlIjoiIiwiaG9zdCI6InZtLmV4YW1wbGUiLCJwYXRoIjoiL3dlcyIsInRscyI6InRscyIsInNuaSI6InZtLmV4YW1wbGUifQ=="
+
+test "parse_link reads vmess links from base64 JSON" {
+    let v = parse_link(VMESS_TEST_LINK) ?? Parsed { kind: "", name: "", address: "" }
+    assert v.kind == "VMess" && v.address == "vm.example:443" && v.name == "US test node"
+    let no_name = parse_link("vmess://eyJhZGQiOiJoeS5leGFtcGxlIiwicG9ydCI6ODQ0M30=") ?? Parsed { kind: "", name: "", address: "" }
+    assert no_name.kind == "VMess" && no_name.address == "hy.example:8443" && no_name.name == "Imported VMess"
+    assert parse_link("vmess://not-base64!!").is_none()
+    assert parse_link("vmess://eyJhZGQiOiJ4LmV4YW1wbGUifQ==").is_none()
+}
+
+test "parse_inbox reads Scout links and skips bad lines" {
+    let text = "\n${VMESS_TEST_LINK}\n${EXAMPLE_VLESS}\njunk\n${EXAMPLE_SS}\n"
+    let ps = parse_inbox(text)
+    assert ps.len() == 3u64
+    assert ps[0].kind == "VMess" && ps[1].kind == "VLESS" && ps[2].kind == "Shadowsocks"
+    assert parse_inbox("").len() == 0u64
+}
+
+test "singbox_config names a VMess outbound" {
+    let s = initial_state()
+    let ps = parse_inbox(VMESS_TEST_LINK)
+    for i in 0..ps.len() {
+        let p = ps[i]
+        s.profiles.push(Profile { kind: p.kind.clone(), name: p.name.clone(), address: p.address.clone(), latency: 0, up: 0, down: 0, group: 0 })
+    }
+    s.active = s.profiles.len() - 1u64
+    let cfg = singbox_config(s)
+    assert cfg.contains("\"type\": \"vmess\"")
+    assert cfg.contains("\"server\": \"vm.example\"")
+    assert cfg.contains("\"server_port\": 443")
+}

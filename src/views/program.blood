@@ -1,0 +1,68 @@
+/// Program sheet: add a profile from a share link (Throne's Program menu).
+namespace throne
+
+const EXAMPLE_SOCKS: str = "socks://127.0.0.1:1080#Local SOCKS"
+const EXAMPLE_SS: str = "ss://YWVzLTI1Ni1nY206cHc=@5.6.7.8:8388#Tokyo"
+const EXAMPLE_VLESS: str = "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls#Amsterdam%20Node"
+
+fn example_button(mut v: ui.View<Msg>, key: str, pal: Palette, label: str, link: str) {
+    button_sm(mut v, key, label, .Secondary, pal, .SetLink(link.clone()))
+}
+
+pub fn draw_program_modal(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(pal.scrim) })
+    let cap = ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR)
+    let sec = ts(mut v, pal.text3, 10.5, ui.FACE_SEMIBOLD)
+
+    v.stack("program", ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
+        let bd = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.rect("backdrop", ui.Box { style: bd, w: .Fill, h: .Fill })
+        v.on_click(.CloseProgram)
+        v.decorative()
+
+        v.col("center", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
+            v.row("middle", ui.Box { h: .Hug, w: .Fill, justify: .Center }) { mut v =>
+                let panel = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(pal.overlay),
+                    border: .Some(pal.border), border_w: 1.0, radius: 14.0,
+                    pad: ui.Insets.all(20.0), shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.45
+                })
+                v.col("panel", ui.Box { style: panel, w: .Fill, max_w: 520.0, h: .Hug, gap: 12.0 }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, .CloseProgram)
+
+                    v.row("header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.col("hl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("t", "Program", ts(mut v, pal.text, 17.0, ui.FACE_SEMIBOLD))
+                            v.text("s", "Add a profile from a share link.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                        }
+                        button_sm(mut v, "close", "Close", .Ghost, pal, .CloseProgram)
+                    }
+                    divider(mut v, "d1", pal)
+
+                    v.text("lbl", "SHARE LINK", sec)
+                    input(mut v, "link", pal, "socks://, http(s)://, trojan://, vless://, or ss:// link", s.link_in, |move x| .SetLink(move x))
+                    v.on_key(.Enter, ui.Mods {}, .AddFromLink)
+                    v.text("hint", "The link goes into the selected group: ${group_name(s.group)}. If the link has no name, the profile gets a default name.", cap)
+                    if s.link_error.len() > 0 {
+                        v.text("err", s.link_error, ts(mut v, pal.danger, 12.0, ui.FACE_MEDIUM))
+                    }
+
+                    v.text("ex-lbl", "TRY AN EXAMPLE", sec)
+                    v.row("examples", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        example_button(mut v, "ex-socks", pal, "SOCKS", EXAMPLE_SOCKS)
+                        example_button(mut v, "ex-ss", pal, "Shadowsocks", EXAMPLE_SS)
+                        example_button(mut v, "ex-vless", pal, "VLESS", EXAMPLE_VLESS)
+                    }
+
+                    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+                        button(mut v, "cancel", "Cancel", .Ghost, pal, .CloseProgram)
+                        button(mut v, "add", "Add profile", .Primary, pal, .AddFromLink)
+                    }
+                }
+            }
+            v.spacer("bottom", .Fixed { pt: 0.0 }, .Fill)
+        })
+    }
+}
