@@ -34,6 +34,12 @@ struct State {
     down: u64 = 0
     tick_gen: u64 = 0
     program_open: bool = false
+    edit_open: bool = false
+    edit_idx: u64 = 0
+    edit_has: bool = false
+    edit_name: str = ""
+    edit_addr: str = ""
+    edit_kind: str = ""
     settings_open: bool = false
     link_in: str = ""
     link_error: str = ""
@@ -53,6 +59,12 @@ struct State {
     CloseSettings
     OpenProgram
     CloseProgram
+    OpenEdit(u64)
+    CloseEdit
+    SetEditName(str)
+    SetEditAddr(str)
+    SetEditKind(str)
+    SaveEdit
     SetLink(str)
     AddFromLink
     RemoveProfile(u64)
@@ -146,7 +158,7 @@ fn remove_profile(mut s: State, i: u64) {
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Navigate(p) => { s.page = p; s.settings_open = false; s.program_open = false }
+        .Navigate(p) => { s.page = p; s.settings_open = false; s.program_open = false; s.edit_open = false }
         .ToggleTheme => s.mode = if s.mode is .Dark { .Light } else { .Dark }
         .SetTheme(m) => s.mode = m
         .SetAccent(a) => s.accent = a
@@ -154,6 +166,43 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .CloseSettings => s.settings_open = false
         .OpenProgram => { s.program_open = true; s.settings_open = false; s.link_error = "" }
         .CloseProgram => s.program_open = false
+        .OpenEdit(i) => {
+            if i < s.profiles.len() {
+                let p = s.profiles[i]
+                s.edit_idx = i
+                s.edit_has = true
+                s.edit_name = p.name.clone()
+                s.edit_addr = p.address.clone()
+                s.edit_kind = p.kind.clone()
+                s.edit_open = true
+                s.program_open = false
+                s.settings_open = false
+            }
+        }
+        .CloseEdit => s.edit_open = false
+        .SetEditName(t) => s.edit_name = t
+        .SetEditAddr(t) => s.edit_addr = t
+        .SetEditKind(t) => s.edit_kind = t
+        .SaveEdit => {
+            if s.edit_has && s.edit_idx < s.profiles.len() {
+                let i = s.edit_idx
+                let name = if s.edit_name.trim().len() == 0u64 { s.profiles[i].name.clone() } else { s.edit_name.trim().clone() }
+                let addr = s.edit_addr.trim()
+                let kind = if s.edit_kind.trim().len() == 0u64 { s.profiles[i].kind.clone() } else { s.edit_kind.trim().clone() }
+                if addr.len() > 0u64 && valid_addr(addr) {
+                    s.profiles[i].name = name.clone()
+                    s.profiles[i].address = addr.clone()
+                    s.profiles[i].kind = kind.clone()
+                    s.edit_open = false
+                    add_log(mut s, "INFO", "Profile edited: [${kind}] ${name} at ${addr}")
+                    let id = show_toast(mut s, .Success, "Profile updated.")
+                    cmds.after(std.time.millis(3200), .ExpireToast(id))
+                } else {
+                    let id = show_toast(mut s, .Warning, "Address must be host:port.")
+                    cmds.after(std.time.millis(3200), .ExpireToast(id))
+                }
+            }
+        }
         .SetLink(t) => { s.link_in = t; s.link_error = "" }
         .AddFromLink => {
             match parse_link(s.link_in) {
@@ -481,6 +530,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
         if s.settings_open { draw_settings_modal(mut v, pal, s) }
         if s.program_open { draw_program_modal(mut v, pal, s) }
+        if s.edit_open { draw_edit_modal(mut v, pal, s) }
         if s.toast_on { draw_toast(mut v, pal, s) }
     }
 }

@@ -47,6 +47,7 @@ pub fn draw_tools(mut v: ui.View<Msg>, pal: Palette, s: State) {
                         }
                         v.text("d", "${p.kind} · ${p.address} · ${group_name(p.group)}", cap)
                     }
+                    button_sm(mut v, "ed${i}", "Edit", .Secondary, pal, .OpenEdit(i))
                     button_sm(mut v, "rm${i}", "Remove", .Danger, pal, .RemoveProfile(i))
                 }
             }

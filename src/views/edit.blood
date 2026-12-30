@@ -1,0 +1,53 @@
+/// Edit sheet: change a profile's name, address, and kind.
+namespace throne
+
+pub fn draw_edit_modal(mut v: ui.View<Msg>, pal: Palette, s: State) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(pal.scrim) })
+    let sec = ts(mut v, pal.text3, 10.5, ui.FACE_SEMIBOLD)
+
+    v.stack("edit", ui.Box { style: scrim, w: .Fill, h: .Fill }) { mut v =>
+        let bd = v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.rect("backdrop", ui.Box { style: bd, w: .Fill, h: .Fill })
+        v.on_click(.CloseEdit)
+        v.decorative()
+
+        v.col("center", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.spacer("top", .Fixed { pt: 0.0 }, .Fill)
+            v.row("middle", ui.Box { h: .Hug, w: .Fill, justify: .Center }) { mut v =>
+                let panel = v.style(ui.Style {
+                    overlay: true, blocks_input: true, bg: .Some(pal.overlay),
+                    border: .Some(pal.border), border_w: 1.0, radius: 14.0,
+                    pad: ui.Insets.all(20.0), shadow_blur: 32.0, shadow_dy: 12.0, shadow_alpha: 0.45
+                })
+                v.col("panel", ui.Box { style: panel, w: .Fill, max_w: 460.0, h: .Hug, gap: 12.0 }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, .CloseEdit)
+
+                    v.row("header", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        v.col("hl", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("t", "Edit profile", ts(mut v, pal.text, 17.0, ui.FACE_SEMIBOLD))
+                            v.text("s", "Change name, address, or kind.", ts(mut v, pal.text3, 12.0, ui.FACE_REGULAR))
+                        }
+                        button_sm(mut v, "close", "Close", .Ghost, pal, .CloseEdit)
+                    }
+                    divider(mut v, "d1", pal)
+
+                    v.text("name-lbl", "NAME", sec)
+                    input(mut v, "edit-name", pal, "Profile name", s.edit_name, |move x| .SetEditName(move x))
+
+                    v.text("addr-lbl", "ADDRESS", sec)
+                    input(mut v, "edit-addr", pal, "host:port", s.edit_addr, |move x| .SetEditAddr(move x))
+
+                    v.text("kind-lbl", "KIND", sec)
+                    input(mut v, "edit-kind", pal, "SOCKS, HTTP, Trojan, VLESS, VMess, Shadowsocks, MASQUE", s.edit_kind, |move x| .SetEditKind(move x))
+
+                    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+                        button(mut v, "cancel", "Cancel", .Ghost, pal, .CloseEdit)
+                        button(mut v, "save", "Save", .Primary, pal, .SaveEdit)
+                    }
+                }
+            }
+            v.spacer("bottom", .Fixed { pt: 0.0 }, .Fill)
+        })
+    }
+}
