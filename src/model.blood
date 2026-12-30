@@ -359,7 +359,7 @@ pub fn link_to_outbound(link: str) -> str {
         // tls
         if tls && sni.len() > 0u64 {
             out.push(",\n      \"tls\": { \"enabled\": true")
-            out.push(", \"server_name\": \"$sni\"")
+            out.push(", \"server_name\": \"$sni\", \"insecure\": true")
             if reality {
                 let fpv = if fp.len() > 0u64 { fp } else { "chrome" }
                 out.push(", \"reality\": { \"enabled\": true, \"public_key\": \"$pbk\", \"short_id\": \"$sid\" }")
@@ -453,7 +453,7 @@ pub fn link_to_outbound(link: str) -> str {
         out.push("      \"security\": \"$security\"")
         if tls {
             let s = if sni.len() > 0u64 { sni } else { host.clone() }
-            out.push(",\n      \"tls\": { \"enabled\": true, \"server_name\": \"$s\" }")
+            out.push(",\n      \"tls\": { \"enabled\": true, \"server_name\": \"$s\", \"insecure\": true }")
         }
         if net == "ws" {
             let wspath = if path.len() > 0u64 { path } else { "/" }
@@ -508,7 +508,7 @@ pub fn singbox_config(s: State) -> str {
             out.push("    {\n")
             out.push("      \"type\": \"http\", \"tag\": \"proxy\",\n")
             out.push("      \"server\": \"$host\", \"server_port\": $port,\n")
-            out.push("      \"tls\": { \"enabled\": true }\n")
+            out.push("      \"tls\": { \"enabled\": true, \"insecure\": true }\n")
             out.push("    },\n")
         } else {
             out.push("    {\n")
